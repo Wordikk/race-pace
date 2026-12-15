@@ -5,7 +5,12 @@ const live = process.env.TEST_LIVE_API === '1'
 
 export default defineConfig({
   testDir: './tests',
-  testIgnore: process.env.TEST_LIVE_API === '1' ? [] : ['**/integration.spec.ts'],
+  testIgnore:
+    process.env.PRODUCTION_SMOKE === '1'
+      ? ['**/integration.spec.ts', '**/dashboard.spec.ts']
+      : process.env.TEST_LIVE_API === '1'
+        ? ['**/production.spec.ts']
+        : ['**/integration.spec.ts', '**/production.spec.ts'],
   use: { baseURL, trace: 'retain-on-failure' },
   projects: [
     { name: 'desktop', use: devices['Desktop Chrome'] },

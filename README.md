@@ -4,6 +4,18 @@ Compare two Formula 1 drivers in one race: lap pace, tyre stints and pit stops.
 
 An independent project by [Mateusz Kropidłowski](https://mateuszkropidlowski.dev). **Demo timings and strategies are simulated, not historical results.** See [data provenance and import instructions](tools/Import/README.md). The local OpenF1 export is excluded from Git and the API image.
 
+## Live demo
+
+- Dashboard: [race.mateuszkropidlowski.dev](https://race.mateuszkropidlowski.dev/)
+- API: [race-pace-x8ms.onrender.com](https://race-pace-x8ms.onrender.com/) ([OpenAPI](https://race-pace-x8ms.onrender.com/openapi/v1.json))
+- Default comparison: [Italy 2024 · Leclerc vs Piastri](https://race.mateuszkropidlowski.dev/?race=italy-2024&driverA=16&driverB=81)
+
+The dashboard shows a saved synthetic example while the free API wakes. Public data is `source: synthetic` only.
+
+| Desktop | Mobile |
+| --- | --- |
+| ![Desktop comparison view](docs/screenshots/desktop.png) | ![Mobile comparison view](docs/screenshots/mobile.png) |
+
 ## First version
 
 - Any two drivers from the 2024 Italian, British and Abu Dhabi Grands Prix.
