@@ -359,6 +359,7 @@ export const Analysis = ({ value }: { value: Comparison }) => {
                 style={{ borderColor: driver.color }}
               />
               <b>{driver.code}</b>
+              <span className="text-xs text-muted">{index ? 'dashed' : 'solid'}</span>
               {time(driver.laps[lap - from].timeMs)}
               <span className="text-xs text-muted capitalize">{compoundAt(driver, lap).toLowerCase()}</span>
             </span>

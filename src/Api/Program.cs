@@ -6,7 +6,11 @@ if (args.Contains("--export"))
     if (args is not ["--export", var destination] || string.IsNullOrWhiteSpace(destination))
         throw new ArgumentException("Usage: --export <output path>");
 
-    var example = RaceEndpoints.CreateExample(LoadCatalog());
+    var catalog = CatalogFiles.Open(
+        Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
+        Environment.GetEnvironmentVariable(CatalogFiles.RequestKey));
+    CatalogFiles.EnsureSynthetic(catalog);
+    var example = RaceEndpoints.CreateExample(catalog);
     var path = Path.GetFullPath(destination);
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     await File.WriteAllBytesAsync(path, JsonSerializer.SerializeToUtf8Bytes(example, JsonSerializerOptions.Web));
@@ -30,7 +34,9 @@ var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string
     ?? ["http://localhost:5173", "http://127.0.0.1:5173", "https://race.mateuszkropidlowski.dev"];
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.WithOrigins(origins).WithMethods("GET").AllowAnyHeader()));
-builder.Services.AddSingleton(_ => LoadCatalog());
+builder.Services.AddSingleton(_ => CatalogFiles.Open(
+    builder.Environment.EnvironmentName,
+    builder.Configuration[CatalogFiles.RequestKey]));
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
@@ -46,11 +52,5 @@ app.MapHealthChecks("/health");
 app.MapOpenApi();
 app.MapGroup("/api/races").MapRaces();
 app.Run();
-
-static RaceCatalog LoadCatalog()
-{
-    using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "data", "races.json"));
-    return new RaceCatalog(stream);
-}
 
 public partial class Program;

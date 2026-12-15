@@ -20,7 +20,7 @@ docker build -f src/Api/Dockerfile -t race-pace-api:local .
 docker run --rm -p 127.0.0.1:5050:8080 race-pace-api:local
 ```
 
-Alternatively, use `dotnet run --project src/Api` with the .NET 10 SDK. In another terminal:
+Alternatively, use `dotnet run --project src/Api` with the .NET 10 SDK. A local historical file is used only when both `ASPNETCORE_ENVIRONMENT=Development` and `RACEPACE_DATA` point at it, for example `data/local/races.json`. Production ignores that variable, and `--export` refuses any file that is not entirely synthetic. In another terminal:
 
 ```sh
 cd src/Web
@@ -40,6 +40,6 @@ Run `node --test tools/Import/import.test.mjs` and `dotnet test RacePace.slnx -c
 
 In `src/Web`, run `npm run build`, `npx playwright install chromium` and `npm test`. The [CI workflow](.github/workflows/ci.yml) also runs the browser tests against the container with `TEST_LIVE_API=1`, the API origin in `VITE_API_BASE_URL` and `http://127.0.0.1:5188` allowed by API CORS.
 
-For Render, build `src/Api/Dockerfile` with repository root context, set `Cors__AllowedOrigins__0` to the HTTPS dashboard origin and use `/health` for readiness. For Cloudflare Pages, use `src/Web` as root, `npm run build`, output `dist`, and set `VITE_API_BASE_URL` to the HTTPS API origin without `/api` before building.
+For Render, build `src/Api/Dockerfile` with repository root context, set `Cors__AllowedOrigins__0` to the HTTPS dashboard origin and use `/health` for readiness. For Cloudflare Pages, use `src/Web` as root, Node.js 24, output `dist`, and build with `RACEPACE_PUBLISH=1 npm run build`. Set `VITE_API_BASE_URL` to the HTTPS API origin without a path. That publish build stops instead of falling back to localhost. CI may build against the local container without `RACEPACE_PUBLISH`.
 
 This project is not affiliated with Formula 1, the FIA or Formula One Management.

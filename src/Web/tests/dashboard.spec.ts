@@ -140,3 +140,13 @@ test('range, sample, race and share link restore', async ({ page, context }) => 
   await expect(page.getByText('29 of 29 laps included')).toBeVisible()
   await expect(page.getByRole('checkbox')).not.toBeChecked()
 })
+
+test('an unknown race is not reported as an API failure', async ({ page }) => {
+  await mock(page)
+  await page.goto('/?race=not-a-race')
+  await expect(page.getByText('This race is not in the demo.')).toBeVisible()
+  await expect(page.getByText('API unavailable')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Open default comparison' }).click()
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await expect(page.getByText('Simulated timing and tyre strategies, not race results.')).toBeVisible()
+})

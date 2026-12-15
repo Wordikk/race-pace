@@ -5,7 +5,7 @@ import './style.css'
 import { useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeftRight, Check, ChevronDown, Flag, Link2, LoaderCircle, RotateCcw, Timer } from 'lucide-react'
-import { seconds, time, useComparison, type Comparison, type Series } from './data'
+import { initialRace, seconds, time, useComparison, type Comparison, type Series } from './data'
 import { Analysis, Filters } from './Analysis'
 
 type Dashboard = ReturnType<typeof useComparison>
@@ -95,7 +95,17 @@ const Controls = ({ races, race, drivers, selection, navigate }: Dashboard) => {
         label={label}
         value={selection[side]}
         onChange={(value) => navigate({ [side]: Number(value) })}
-        icon={<span className="h-9 w-1 shrink-0 rounded-full" style={{ background: selected?.color }} />}
+        icon={
+          <span
+            className="h-9 w-1 shrink-0 rounded-full"
+            style={{
+              background:
+                side === 'driverB'
+                  ? `repeating-linear-gradient(${selected?.color} 0 4px, transparent 4px 7px)`
+                  : selected?.color
+            }}
+          />
+        }
       >
         {drivers.map((driver) => (
           <option
@@ -103,7 +113,7 @@ const Controls = ({ races, race, drivers, selection, navigate }: Dashboard) => {
             value={driver.number}
             disabled={driver.number === selection[side === 'driverA' ? 'driverB' : 'driverA']}
           >
-            {driver.name} · {driver.number}
+            {driver.code} · {driver.name} · {driver.team}
           </option>
         ))}
       </Picker>
@@ -132,7 +142,7 @@ const Controls = ({ races, race, drivers, selection, navigate }: Dashboard) => {
       {picker('driverA', 'Driver A')}
       {selection && (
         <button
-          className="action z-10 -my-5 mr-12 h-10 w-10 justify-self-end rounded-full p-0 md:m-0"
+          className="action z-10 my-1 h-10 w-10 justify-self-center rounded-full p-0 md:my-0 md:justify-self-auto"
           aria-label="Swap drivers"
           onClick={() => navigate({ driverA: selection.driverB, driverB: selection.driverA })}
         >
@@ -144,11 +154,28 @@ const Controls = ({ races, race, drivers, selection, navigate }: Dashboard) => {
   )
 }
 
-const DriverSummary = ({ series, from, to }: { series: Series; from: number; to: number }) => {
+const DriverSummary = ({
+  series,
+  from,
+  to,
+  dashed
+}: {
+  series: Series
+  from: number
+  to: number
+  dashed?: boolean
+}) => {
   const stops = series.pits.filter((pit) => pit.lap >= from && pit.lap <= to).length
   return (
     <div className="panel @container relative isolate overflow-hidden px-3 py-4 sm:px-6 sm:py-5">
-      <div className="absolute inset-x-0 top-0 h-[3px]" style={{ background: series.color }} />
+      <div
+        className="absolute inset-x-0 top-0 h-[3px]"
+        style={{
+          background: dashed
+            ? `repeating-linear-gradient(to right, ${series.color} 0 8px, transparent 8px 12px)`
+            : series.color
+        }}
+      />
       <span
         aria-hidden
         className="absolute -right-1 -bottom-6 -z-10 hidden -skew-x-12 font-display text-9xl font-bold opacity-10 lg:block"
@@ -200,8 +227,13 @@ const Summary = ({ value }: { value: Comparison }) => {
         <p className="w-full text-xs text-muted md:text-center">
           {sampleSize} of {to - from + 1} laps included
         </p>
+        {value.race.source === 'synthetic' && (
+          <p className="w-full text-xs leading-5 text-amber-200 md:text-center">
+            Simulated timing and tyre strategies, not race results.
+          </p>
+        )}
       </div>
-      <DriverSummary series={driverB} from={from} to={to} />
+      <DriverSummary series={driverB} from={from} to={to} dashed />
     </section>
   )
 }
@@ -275,7 +307,12 @@ const App = () => {
               className="panel flex min-h-36 items-center justify-center gap-3 p-12 text-muted"
             >
               {empty ? (
-                'No comparison available for this race.'
+                <div className="text-center">
+                  <p>{race ? 'This race does not have two drivers.' : 'This race is not in the demo.'}</p>
+                  <button className="action mt-4" onClick={() => dashboard.navigate({ race: initialRace })}>
+                    Open default comparison
+                  </button>
+                </div>
               ) : (
                 <>
                   <LoaderCircle className="motion-safe:animate-spin" />
@@ -294,8 +331,8 @@ const App = () => {
             {comparison && <Analysis key={shareUrl} value={comparison} />}
           </section>
         )}
-        {failed && !comparison && (
-          <button className="action" onClick={() => dashboard.navigate({ race: 'italy-2024' })}>
+        {failed && !comparison && !empty && (
+          <button className="action" onClick={() => dashboard.navigate({ race: initialRace })}>
             Open default comparison
           </button>
         )}

@@ -41,7 +41,7 @@ type Selection = {
 }
 
 const api = `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5050').replace(/\/$/, '')}/api/races`
-const initialRace = 'italy-2024'
+export const initialRace = 'italy-2024'
 
 // Key results by URL so a selection never renders the previous request's data.
 const useResource = <T>(url: string | undefined, attempt: number): { data?: T; failed?: boolean } => {
@@ -90,8 +90,9 @@ export const useComparison = () => {
   const catalog = useResource<Race[]>(api, attempt)
   const races = catalog.data ?? saved?.races
   const race = races?.find((item) => item.id === raceId)
+  const known = Boolean(race)
   const path = `${api}/${encodeURIComponent(raceId)}`
-  const roster = useResource<Driver[]>(`${path}/drivers`, attempt)
+  const roster = useResource<Driver[]>(known ? `${path}/drivers` : undefined, attempt)
   const demo =
     saved?.comparison.race.id === raceId && saved.comparison.race.source === race?.source ? saved : undefined
   const drivers = roster.data ?? demo?.drivers
@@ -134,8 +135,9 @@ export const useComparison = () => {
     value.filtered === selection.filtered
   const live = matches(result.data)
   const comparison = live ? result.data : matches(demo?.comparison) ? demo?.comparison : undefined
-  const failed = Boolean(catalog.failed || roster.failed || result.failed || (result.data && !live))
-  const empty = races && (!race || (drivers && drivers.length < 2))
+  const failed = Boolean(catalog.failed || (known && (roster.failed || result.failed || (result.data && !live))))
+  const settled = Boolean(catalog.data || catalog.failed)
+  const empty = settled && Boolean(races && (!race || (drivers && drivers.length < 2)))
   const navigate = (changes: Partial<Selection>) => {
     const next = changes.race
       ? new URLSearchParams({ race: changes.race })
