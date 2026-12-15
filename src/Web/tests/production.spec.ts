@@ -42,12 +42,15 @@ test('three races, pair change and share link restore', async ({ page, context }
 })
 
 test('screenshots for the README', async ({ page }) => {
+  const settled = page.getByText(/Saved example|API unavailable|Connecting to API/)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(`${origin}/?race=italy-2024&driverA=16&driverB=81`)
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  await expect(settled).toHaveCount(0)
   await page.screenshot({ path: '../../docs/screenshots/desktop.png', fullPage: true })
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto(`${origin}/?race=italy-2024&driverA=4&driverB=81`)
   await expect(page.getByText(/laps included/)).toBeVisible()
+  await expect(settled).toHaveCount(0)
   await page.screenshot({ path: '../../docs/screenshots/mobile.png', fullPage: true })
 })
