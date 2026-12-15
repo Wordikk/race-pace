@@ -1,0 +1,4 @@
+**
+!src/Api/*.csproj
+!src/Api/*.cs
+!data/races.json

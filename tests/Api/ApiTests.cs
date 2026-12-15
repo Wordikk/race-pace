@@ -1,0 +1,100 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using RacePace;
+
+namespace Api.Tests;
+
+public sealed class TestServer : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Production");
+        builder.UseSetting("Cors:AllowedOrigins:0", "https://example.org");
+        builder.ConfigureServices(services => services.AddSingleton(Fixture.Load()));
+    }
+}
+
+public class ApiTests(TestServer server) : IClassFixture<TestServer>
+{
+    private const string RACE = "/api/races/italy-2024";
+    private const string COMPARE = RACE + "/compare?driverA=16&driverB=81";
+
+    [Fact]
+    public async Task DefaultExampleMatchesAllThreeEndpoints()
+    {
+        using var client = server.CreateClient();
+        var example = JsonSerializer.SerializeToNode(RaceEndpoints.CreateExample(Fixture.Load()), JsonSerializerOptions.Web)!;
+        var races = JsonNode.Parse(await client.GetStringAsync("/api/races"))!;
+        var drivers = JsonNode.Parse(await client.GetStringAsync(RACE + "/drivers"))!;
+        var comparison = JsonNode.Parse(await client.GetStringAsync(COMPARE))!;
+        Assert.True(JsonNode.DeepEquals(example["races"], races));
+        Assert.True(JsonNode.DeepEquals(example["drivers"], drivers));
+        Assert.True(JsonNode.DeepEquals(example["comparison"], comparison));
+        Assert.Equal(["id", "name", "source", "totalLaps", "year"], races[0]!.AsObject().Select(p => p.Key).Order());
+        Assert.Equal(["code", "color", "name", "number", "team"], drivers[0]!.AsObject().Select(p => p.Key).Order());
+        Assert.True(comparison["filtered"]!.GetValue<bool>());
+        Assert.Equal(4, comparison["sampleSize"]!.GetValue<int>());
+        Assert.Equal(-999.5, comparison["deltaMs"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public async Task RangeClipsOnlyLapsAndPreservesNullableMeasurements()
+    {
+        using var client = server.CreateClient();
+        using var json = JsonDocument.Parse(await client.GetStringAsync(COMPARE + "&from=5&to=5&filtered=false"));
+        var root = json.RootElement;
+        Assert.Equal(4000, root.GetProperty("deltaMs").GetInt32());
+        var a = root.GetProperty("driverA");
+        var lap = Assert.Single(a.GetProperty("laps").EnumerateArray());
+        Assert.Equal(5, lap.GetProperty("lap").GetInt32());
+        Assert.True(lap.GetProperty("included").GetBoolean());
+        Assert.Equal(2, a.GetProperty("stints").GetArrayLength());
+        var pit = a.GetProperty("pits")[0];
+        Assert.Equal(23000, pit.GetProperty("laneMs").GetInt32());
+        Assert.Equal(JsonValueKind.Null, pit.GetProperty("stopMs").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("driverB").GetProperty("stints")[0].GetProperty("compound").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("/api/races/missing/drivers", 404)]
+    [InlineData("/api/races/missing/compare?driverA=16&driverB=81", 404)]
+    [InlineData(RACE + "/compare?driverA=16", 400)]
+    [InlineData(RACE + "/compare?driverA=16&driverB=16", 400)]
+    [InlineData(RACE + "/compare?driverA=16&driverB=99", 400)]
+    [InlineData(COMPARE + "&from=0", 400)]
+    [InlineData(COMPARE + "&from=5&to=4", 400)]
+    [InlineData(COMPARE + "&to=13", 400)]
+    [InlineData(COMPARE + "&to=not-a-number", 400)]
+    [InlineData(COMPARE + "&filtered=no", 400)]
+    public async Task InvalidRequestsReturnProblemDetails(string path, int status)
+    {
+        using var client = server.CreateClient();
+        using var response = await client.GetAsync(path);
+        Assert.Equal((HttpStatusCode)status, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task ReportsReadinessAndDocumentsComparison()
+    {
+        using var client = server.CreateClient();
+        Assert.Equal("Healthy", await client.GetStringAsync("/health"));
+        var schema = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
+        Assert.NotNull(schema["paths"]!["/api/races/{id}/compare"]!["get"]);
+    }
+
+    [Theory]
+    [InlineData("https://example.org", true)]
+    [InlineData("https://elsewhere.example", false)]
+    public async Task CorsHonorsConfiguredOrigins(string origin, bool allowed)
+    {
+        using var client = server.CreateClient();
+        client.DefaultRequestHeaders.Add("Origin", origin);
+        using var response = await client.GetAsync("/api/races");
+        Assert.Equal(allowed, response.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+}

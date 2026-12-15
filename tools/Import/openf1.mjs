@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+import { events, roster } from './events.mjs'
+
+// All calls in a run are sequential, including retries.
+export const createReader = (request = fetch, wait = delay) => {
+  let nextDelay = 0
+  return async path => {
+    for (let attempt = 0; ; attempt++) {
+      if (nextDelay) await wait(nextDelay)
+      nextDelay = 2100
+      const response = await request(`https://api.openf1.org/v1/${path}`, {
+        signal: AbortSignal.timeout(30000)
+      })
+      if (response.ok) {
+        const rows = await response.json()
+        assert(Array.isArray(rows) && rows.length, `${path}: empty or invalid response`)
+        return rows
+      }
+      if (attempt >= 3 || (response.status !== 429 && response.status < 500)) {
+        throw new Error(`${path}: HTTP ${response.status}`)
+      }
+      const retry = response.headers.get('retry-after')
+      const retryMs = Number(retry) * 1000 || Date.parse(retry) - Date.now() || 0
+      nextDelay = Math.max(3000 * 2 ** attempt, retryMs)
+    }
+  }
+}
+
+const milliseconds = seconds => {
+  if (seconds == null) return null
+  const value = Math.round(seconds * 1000)
+  assert(Number.isFinite(seconds) && Number.isSafeInteger(value) && value > 0, `Invalid duration ${seconds}`)
+  return value
+}
+
+const unique = (rows, field, label) => {
+  const keys = rows.map(row => row[field])
+  assert(keys.every(key => Number.isInteger(key) && key > 0), `${label}: invalid ${field}`)
+  assert(new Set(keys).size === rows.length, `${label}: duplicate ${field}`)
+  return rows.sort((a, b) => a[field] - b[field])
+}
+
+export const normalize = ({ key, ...race }, tables) => {
+  const participants = roster(race)
+  for (const [table, rows] of Object.entries(tables)) {
+    for (const row of rows) {
+      assert(row.session_key === key, `${table}: unexpected session`)
+      assert(participants.some(d => d.number === row.driver_number), `${table}: unknown driver ${row.driver_number}`)
+    }
+  }
+  unique(tables.drivers, 'driver_number', race.id)
+  const drivers = participants.map(({ number, code }) => {
+    const label = `${race.id} #${number}`
+    const rows = table => tables[table].filter(row => row.driver_number === number)
+    const [driver] = rows('drivers')
+    assert(driver?.name_acronym === code, `${label}: missing or mismatched driver`)
+    assert([driver.first_name, driver.last_name, driver.team_name].every(value => value?.trim()), `${label}: missing metadata`)
+    assert(/^[\da-f]{6}$/i.test(driver.team_colour), `${label}: invalid colour`)
+
+    const rawLaps = unique(rows('laps'), 'lap_number', label)
+    const laps = rawLaps.map(({ lap_number: lap, lap_duration }, i) => {
+      assert(lap === i + 1 && lap <= race.totalLaps, `${label}: missing or invalid lap before ${lap}`)
+      return { lap, timeMs: milliseconds(lap_duration) }
+    })
+    const stints = unique(rows('stints'), 'stint_number', label).map(row => ({
+      from: row.lap_start,
+      to: row.lap_end,
+      compound: row.compound?.trim().toUpperCase() || null
+    }))
+    const pits = unique(rows('pit'), 'lap_number', label).map(row => ({
+      lap: row.lap_number,
+      laneMs: milliseconds(row.lane_duration ?? row.pit_duration),
+      stopMs: milliseconds(row.stop_duration)
+    }))
+    assert(laps.length && stints.length, `${label}: missing laps or stints`)
+    let last = 0
+    for (const { from, to } of stints) {
+      assert(from === last + 1 && Number.isInteger(to) && to >= from && to <= laps.length, `${label}: invalid stint range`)
+      last = to
+    }
+    // Retirements may include a final untimed lap beyond the last completed stint.
+    assert(last === laps.length || (last === laps.length - 1 && laps.at(-1).timeMs === null), `${label}: missing final stint`)
+    const entries = pits.map(p => p.lap)
+    assert.deepEqual(entries, stints.slice(1).map(s => s.from - 1), `${label}: pit/stint mismatch`)
+    assert.deepEqual(entries, rawLaps.filter(l => l.is_pit_out_lap).map(l => l.lap_number - 1), `${label}: pit/out-lap mismatch`)
+    return {
+      number, code, name: `${driver.first_name} ${driver.last_name}`,
+      team: driver.team_name, color: `#${driver.team_colour}`, laps, stints, pits
+    }
+  })
+  assert(drivers.some(d => d.laps.length === race.totalLaps), `${race.id}: incomplete race`)
+  return { ...race, source: 'openf1', drivers }
+}
+
+export const historical = async (read = createReader()) => {
+  const sessions = await read('sessions?year=2024&session_name=Race')
+  const races = []
+  for (const event of events) {
+    const matches = sessions.filter(s => s.session_key === event.key)
+    assert(matches.length === 1 && matches[0].year === event.year && matches[0].session_name === 'Race',
+      `${event.id}: missing, duplicate or incorrect session`)
+    const tables = {}
+    for (const table of ['drivers', 'laps', 'stints', 'pit']) {
+      tables[table] = await read(`${table}?session_key=${event.key}`)
+    }
+    races.push(normalize(event, tables))
+  }
+  return { version: 1, races }
+}

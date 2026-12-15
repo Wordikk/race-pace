@@ -2,7 +2,7 @@
 
 Compare two Formula 1 drivers in one race: lap pace, tyre stints and pit stops.
 
-The public demo will live at [race.mateuszkropidlowski.dev](https://race.mateuszkropidlowski.dev). It is an independent project by [Mateusz Kropidłowski](https://mateuszkropidlowski.dev), separate from the portfolio site.
+An independent project by [Mateusz Kropidłowski](https://mateuszkropidlowski.dev). **Demo timings and strategies are simulated, not historical results.** See [data provenance and import instructions](tools/Import/README.md). The local OpenF1 export is excluded from Git and the API image.
 
 ## First version
 
@@ -11,4 +11,35 @@ The public demo will live at [race.mateuszkropidlowski.dev](https://race.mateusz
 - A shareable link that restores the selected race, drivers and lap range.
 - An ASP.NET Core API and a React dashboard, with a prepared comparison shown before the API wakes up.
 
-Historical timing comes from [OpenF1](https://openf1.org/). This project is not affiliated with Formula 1, the FIA or Formula One Management, and it does not use official logos.
+## Run locally
+
+From the repository root with Docker and Node.js 24:
+
+```sh
+docker build -f src/Api/Dockerfile -t race-pace-api:local .
+docker run --rm -p 127.0.0.1:5050:8080 race-pace-api:local
+```
+
+Alternatively, use `dotnet run --project src/Api` with the .NET 10 SDK. A local historical file is used only when both `ASPNETCORE_ENVIRONMENT=Development` and `RACEPACE_DATA` point at it, for example `data/local/races.json`. Production ignores that variable, and `--export` refuses any file that is not entirely synthetic. In another terminal:
+
+```sh
+cd src/Web
+npm ci
+npm run dev
+```
+
+Open [the dashboard](http://localhost:5173), [OpenAPI](http://localhost:5050/openapi/v1.json) or the [default comparison](http://localhost:5050/api/races/italy-2024/compare?driverA=16&driverB=81).
+
+## Method
+
+Both medians use the same lap numbers within the inclusive range. A missing time excludes that lap for both drivers. Clean laps also excludes lap 1 and both drivers’ pit entry and following laps. It does not adjust for traffic, weather or safety cars. Delta is median A minus median B in milliseconds, not race position or cumulative gap. An empty sample has no delta. Lane time already includes stationary time.
+
+## Verification and deployment
+
+Run `node --test tools/Import/import.test.mjs` and `dotnet test RacePace.slnx -c Release` from the root. Regenerate the saved example after changing demo data or calculations with `dotnet run --project src/Api -- --export src/Web/public/demo.json`.
+
+In `src/Web`, run `npm run build`, `npx playwright install chromium` and `npm test`. The [CI workflow](.github/workflows/ci.yml) also runs the browser tests against the container with `TEST_LIVE_API=1`, the API origin in `VITE_API_BASE_URL` and `http://127.0.0.1:5188` allowed by API CORS.
+
+For Render, build `src/Api/Dockerfile` with repository root context, set `Cors__AllowedOrigins__0` to the HTTPS dashboard origin and use `/health` for readiness. For Cloudflare Pages, use `src/Web` as root, Node.js 24, output `dist`, and build with `RACEPACE_PUBLISH=1 npm run build`. Set `VITE_API_BASE_URL` to the HTTPS API origin without a path. That publish build stops instead of falling back to localhost. CI may build against the local container without `RACEPACE_PUBLISH`.
+
+This project is not affiliated with Formula 1, the FIA or Formula One Management.

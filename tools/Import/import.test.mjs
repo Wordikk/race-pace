@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { events, roster } from './events.mjs'
+import { createReader, historical, normalize } from './openf1.mjs'
+import { synthetic } from './synthetic.mjs'
+
+test('checked-in demo is reproducible and includes all race-specific entries', async () => {
+  const file = await readFile(new URL('../../data/races.json', import.meta.url), 'utf8')
+  const data = synthetic()
+  assert.deepEqual(JSON.parse(file), data)
+  assert.equal(data.version, 1)
+  const [italy, britain, finale] = data.races
+  assert.deepEqual(data.races.map(r => r.totalLaps), [53, 52, 58])
+  assert.deepEqual(italy.drivers.slice(0, 2).map(d => [d.number, d.pits.length]), [[16, 1], [81, 2]])
+  assert.equal(britain.drivers.find(d => d.code === 'GAS').laps.length, 0)
+  assert.ok(britain.drivers.some(d => d.code === 'SAR'))
+  assert.ok(finale.drivers.some(d => d.code === 'DOO'))
+  assert.ok(finale.drivers.some(d => d.code === 'LAW'))
+  for (const race of data.races) {
+    assert.equal(race.source, 'synthetic')
+    assert.equal(new Set(race.drivers.map(d => d.number)).size, 20)
+    for (const driver of race.drivers) {
+      assert.match(driver.color, /^#[0-9a-f]{6}$/i)
+      assert.deepEqual(driver.pits.map(p => p.lap + 1), driver.stints.slice(1).map(s => s.from))
+      assert.equal(driver.stints.at(-1)?.to ?? 0, driver.laps.length)
+      for (const [i, { lap, timeMs }] of driver.laps.entries()) {
+        assert.equal(lap, i + 1)
+        assert.ok(timeMs === null || Number.isSafeInteger(timeMs) && timeMs > 0)
+      }
+    }
+  }
+})
+
+const event = { ...events[0], totalLaps: 3 }
+const fixture = () => {
+  const tables = { drivers: [], laps: [], pit: [], stints: [] }
+  for (const { number, code } of roster(event)) {
+    const id = { driver_number: number, session_key: event.key }
+    tables.drivers.push({ ...id, name_acronym: code, first_name: 'First', last_name: 'Last', team_name: 'Team', team_colour: 'eeeeee' })
+    tables.laps.push({ ...id, lap_number: 1, lap_duration: 80.123 })
+    tables.stints.push({ ...id, stint_number: 1, lap_start: 1, lap_end: 1, compound: null })
+    if (number !== 16) continue
+    tables.pit.push({ ...id, lap_number: 1, lane_duration: 21.3, pit_duration: 22, stop_duration: 2.4 })
+    tables.laps.push({ ...id, lap_number: 2, lap_duration: 100, is_pit_out_lap: true }, { ...id, lap_number: 3, lap_duration: null })
+    tables.stints.push({ ...id, stint_number: 2, lap_start: 2, lap_end: 2, compound: 'hard' })
+  }
+  return tables
+}
+
+test('normalizes seconds, pit entry, nulls and incomplete runs without padding', () => {
+  const tables = fixture()
+  const [first, second] = normalize(event, tables).drivers
+  assert.deepEqual(first.pits, [{ lap: 1, laneMs: 21300, stopMs: 2400 }])
+  assert.deepEqual(first.laps.map(l => l.timeMs), [80123, 100000, null])
+  assert.deepEqual(first.stints.map(s => s.compound), [null, 'HARD'])
+  assert.equal(second.laps.length, 1)
+  delete tables.pit[0].lane_duration
+  delete tables.pit[0].stop_duration
+  assert.deepEqual(normalize(event, tables).drivers[0].pits, [{ lap: 1, laneMs: 22000, stopMs: null }])
+})
+
+test('rejects missing sessions, duplicate records, gaps and inconsistent out-laps', async () => {
+  await assert.rejects(historical(async () => []), /session/)
+  for (const key of ['drivers', 'laps', 'stints', 'pit']) {
+    const tables = fixture()
+    tables[key].push(tables[key][0])
+    assert.throws(() => normalize(event, tables), /duplicate/)
+  }
+  const missing = fixture()
+  missing.laps.splice(1, 1)
+  assert.throws(() => normalize(event, missing), /missing/)
+  const mismatch = fixture()
+  mismatch.laps[1].is_pit_out_lap = false
+  assert.throws(() => normalize(event, mismatch), /out-lap/)
+})
+
+test('spaces requests, honors Retry-After and fails on client errors', async () => {
+  const waits = []
+  const responses = [
+    new Response(null, { status: 429, headers: { 'Retry-After': '8' } }),
+    Response.json([1]),
+    new Response(null, { status: 400 })
+  ]
+  const read = createReader(async () => responses.shift(), ms => waits.push(ms))
+  assert.deepEqual(await read('laps'), [1])
+  await assert.rejects(read('pit'), /HTTP 400/)
+  assert.deepEqual(waits, [8000, 2100])
+})
