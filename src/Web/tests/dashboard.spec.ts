@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { Comparison, Race, Series } from '../src/data'
+import { choose, picker } from './picker'
 
 const races: Race[] = [
   { id: 'italy-2024', name: 'Italian Grand Prix', year: 2024, totalLaps: 53, source: 'synthetic' },
@@ -80,7 +81,7 @@ test('saved comparison works while API wakes and is removed on selection change'
   await expect(page.getByText(/Saved example/)).toBeVisible()
   await expect(page.getByText('Synthetic data')).toBeVisible()
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
-  await page.getByLabel('Driver B').selectOption('4')
+  await choose(page, 'Driver B', 'NOR · Lando Norris · McLaren')
   await expect(page.getByText('Loading race data…')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pace summary' })).toHaveCount(0)
   release()
@@ -98,7 +99,7 @@ test('offline preview, failure and retry', async ({ page }) => {
   state.offline = false
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.getByText('Median delta')).toBeVisible()
-  await expect(page.getByLabel('Driver A')).toHaveValue('81')
+  await expect(picker(page, 'Driver A')).toContainText('Oscar Piastri')
 })
 
 test('syncs keyboard cursor, pit markers and accessible table', async ({ page }) => {
@@ -118,15 +119,15 @@ test('syncs keyboard cursor, pit markers and accessible table', async ({ page })
 
 test('range, sample, race and share link restore', async ({ page, context }) => {
   await mock(page)
-  await page.getByLabel('Last lap').selectOption('1')
+  await choose(page, 'Last lap', '1')
   await expect(page.getByText('No common laps')).toBeVisible()
   await page.getByText('Clean laps', { exact: true }).click()
   await expect(page.getByText('1 of 1 laps included')).toBeVisible()
   await expect(page.getByText('No stops in range')).toHaveCount(2)
-  await page.getByLabel('Race', { exact: true }).selectOption('britain-2024')
+  await choose(page, 'Race', 'British Grand Prix 2024')
   await expect(page.getByText('Data · OpenF1')).toBeVisible()
-  await page.getByLabel('Driver A').selectOption('4')
-  await page.getByLabel('First lap').selectOption('24')
+  await choose(page, 'Driver A', 'NOR · Lando Norris · McLaren')
+  await choose(page, 'First lap', '24')
   await page.getByText('Clean laps', { exact: true }).click()
   await expect(page.getByText('29 of 29 laps included')).toBeVisible()
   await expect(page.getByText(/^unknown$/i).first()).toBeVisible()
@@ -136,7 +137,7 @@ test('range, sample, race and share link restore', async ({ page, context }) => 
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(link).toContain('race=britain-2024&driverA=4&driverB=81&from=24&to=52&filtered=false')
   await page.goto(link)
-  await expect(page.getByLabel('Driver A')).toHaveValue('4')
+  await expect(picker(page, 'Driver A')).toContainText('Lando Norris')
   await expect(page.getByText('29 of 29 laps included')).toBeVisible()
   await expect(page.getByRole('checkbox')).not.toBeChecked()
 })
