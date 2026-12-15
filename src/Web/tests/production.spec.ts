@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { choose, picker } from './picker'
 
 const origin = process.env.PRODUCTION_ORIGIN || 'https://race.mateuszkropidlowski.dev'
 
@@ -22,21 +23,22 @@ test('live dashboard loads the saved example then reaches the API', async ({ pag
 test('three races, pair change and share link restore', async ({ page, context }) => {
   await page.goto(`${origin}/`)
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
-  const race = page.getByLabel('Race', { exact: true })
-  await expect(race.locator('option')).toHaveCount(3)
-  await race.selectOption('britain-2024')
-  await page.getByLabel('Driver A').selectOption('10')
+  const race = picker(page, 'Race')
+  await race.click()
+  await expect(page.getByRole('option')).toHaveCount(3)
+  await page.getByRole('option', { name: 'British Grand Prix 2024', exact: true }).click()
+  await choose(page, 'Driver A', 'GAS · Pierre Gasly · Alpine')
   await expect(page.getByText('No common laps')).toBeVisible()
-  await race.selectOption('abu-dhabi-2024')
-  await page.getByLabel('Driver A').selectOption('4')
-  await page.getByLabel('Last lap').selectOption('10')
+  await choose(page, 'Race', 'Abu Dhabi Grand Prix 2024')
+  await choose(page, 'Driver A', 'NOR · Lando Norris · McLaren')
+  await choose(page, 'Last lap', '10')
   await expect(page.getByText('9 of 10 laps included')).toBeVisible()
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.getByRole('button', { name: 'Share view' }).click()
   const link = await page.evaluate(() => navigator.clipboard.readText())
   await page.goto(link)
-  await expect(page.getByLabel('Driver A')).toHaveValue('4')
-  await expect(race).toHaveValue('abu-dhabi-2024')
+  await expect(picker(page, 'Driver A')).toContainText('Lando Norris')
+  await expect(race).toContainText('Abu Dhabi')
 })
 
 test('screenshots for the README', async ({ page }) => {
