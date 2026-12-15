@@ -46,6 +46,14 @@ Open [the dashboard](http://localhost:5173), [OpenAPI](http://localhost:5050/ope
 
 Both medians use the same lap numbers within the inclusive range. A missing time excludes that lap for both drivers. Clean laps also excludes lap 1 and both drivers’ pit entry and following laps. It does not adjust for traffic, weather or safety cars. Delta is median A minus median B in milliseconds, not race position or cumulative gap. An empty sample has no delta. Lane time already includes stationary time.
 
+## Later
+
+Show which driver did not finish or was disqualified. A shorter run currently stays a shorter sample: the comparison drops any lap that lacks a time for either driver, and the data does not carry a finish status.
+
+Publish historical timings only after the rights are settled. Until then the public demo stays synthetic and the OpenF1 export stays on the local machine. The OpenF1 licence and Formula 1's timing guidelines leave three full races in a professional portfolio unresolved.
+
+Mark or set aside safety-car and virtual-safety-car laps. They still count in the median, and the chart draws them like any other lap, so a slow lap reads as pace. Clean laps removes lap 1 and both drivers' pit entry and exit laps.
+
 ## Verification and deployment
 
 Run `node --test tools/Import/import.test.mjs` and `dotnet test RacePace.slnx -c Release` from the root. Regenerate the saved example after changing demo data or calculations with `dotnet run --project src/Api -- --export src/Web/public/demo.json`.
