@@ -1,0 +1,34 @@
+namespace RacePace;
+
+public record Race(string Id, string Name, int Year, int TotalLaps, string Source);
+public record Driver(int Number, string Code, string Name, string Team, string Color);
+public record Stint(int From, int To, string? Compound);
+public record Pit(int Lap, int? LaneMs, int? StopMs);
+public record LapTime(int Lap, int? TimeMs);
+public record ComparedLap(int Lap, int? TimeMs, bool Included);
+
+public record Series(
+    int Number, string Code, string Name, string Team, string Color,
+    double? MedianMs, ComparedLap[] Laps, Stint[] Stints, Pit[] Pits)
+    : Driver(Number, Code, Name, Team, Color);
+
+public record Comparison(
+    Race Race, int From, int To, bool Filtered, int SampleSize, double? DeltaMs,
+    Series DriverA, Series DriverB);
+
+public record Example(Race[] Races, Driver[] Drivers, Comparison Comparison);
+
+internal record RaceFile(int Version, RaceData[] Races);
+
+internal record RaceData(
+    string Id, string Name, int Year, int TotalLaps, string Source, DriverData[] Drivers)
+{
+    public Race Summary => new(Id, Name, Year, TotalLaps, Source);
+}
+
+internal record DriverData(
+    int Number, string Code, string Name, string Team, string Color,
+    LapTime[] Laps, Stint[] Stints, Pit[] Pits)
+{
+    public Driver Summary => new(Number, Code, Name, Team, Color);
+}

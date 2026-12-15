@@ -1,0 +1,27 @@
+# RacePace data
+
+Use Node.js 22+ from the repository root. No packages, API key or database required.
+
+```sh
+node tools/Import/index.mjs synthetic
+node --test tools/Import/import.test.mjs
+node tools/Import/index.mjs openf1
+```
+
+- `synthetic` rebuilds `data/races.json` offline. Only this file is intended for the demo. The event names, lengths and participant identities are factual. Times, strategies, race distances per driver and missing measurements are illustrative. Italy opens with Leclerc (one stop) and Piastri (two). Britain includes a no-start example with empty arrays.
+- The offline tests compare the generated document to the demo file and exercise normalization, validation and throttling.
+- `openf1` writes only `data/local/races.json` (ignored by Git). Never publish the local directory or glob the entire data tree into a deployment. Raw responses stay in memory. The CLI reports missing measurements and shorter runs before writing. It does not fall back to invented observations.
+
+## Public use
+
+Use a visible label such as **Synthetic demo — simulated timing and tyre strategies, not race results. Unofficial project, not affiliated with Formula 1.** Do not use official logos.
+
+Checked 2026-12-15: [OpenF1](https://openf1.org/) lists [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and describes educational, personal, research and non-commercial fan use. [Formula 1's guidelines, Timing Data](https://www.formula1.com/en/toolbar/guidelines.html) distinguish incidental editorial use from reproduction of substantial timing data. Neither clearly authorizes sharing three full races in a professional portfolio. Normalization alone does not resolve that issue. Obtain appropriate permission before public use of historical data, including through an API. Credit OpenF1, link the licence, identify modifications and observe applicable non-commercial and share-alike requirements.
+
+## Historical import
+
+The importer selects the 2024 Race sessions by key (Monza 9590, Silverstone 9558, Yas Marina 9662), avoiding confusion with Imola. It makes 13 sequential requests per successful run, waiting 2.1 seconds between requests to stay below the free 3/s and 30/min limits. Run one instance at a time. HTTP 429 and 5xx responses get up to three retries with backoff and Retry-After handling.
+
+[OpenF1 field definitions](https://openf1.org/docs/): `lap_duration`, `lane_duration` (formerly `pit_duration`) and `stop_duration` are seconds, rounded here to integer milliseconds. Lane time includes the stationary stop; never substitute one for the other. Stationary timing starts at the 2024 US GP, so expect nulls at Monza and Silverstone. Stint bounds are inclusive. Pit `lap_number` is the entry lap: e.g. [Piastri at Monza](https://api.openf1.org/v1/pit?session_key=9590&driver_number=81) entered on 16 and 38; [out-laps](https://api.openf1.org/v1/laps?session_key=9590&driver_number=81&is_pit_out_lap=true) were 17 and 39.
+
+Validation is specific to these races: all 20 entries must match the roster, lap numbers must be contiguous and pit entries must agree with out-laps and stint changes. Duplicate keys, absent rows or inconsistent ranges fail the import before writing. Missing measurements remain null. A shorter run can indicate retirement or being lapped; it does not establish classification. A final untimed lap can extend beyond the last stint. No finish status is inferred. Review the printed counts for unexpected truncation; the five endpoints alone cannot detect every missing trailing record.

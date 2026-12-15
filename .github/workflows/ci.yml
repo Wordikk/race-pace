@@ -1,0 +1,41 @@
+name: Race Pace
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/Web/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: node --test tools/Import/import.test.mjs
+      - run: dotnet test RacePace.slnx -c Release
+      - run: docker build -f src/Api/Dockerfile -t race-pace-api:ci .
+      - run: >-
+          docker run -d --name race-api -e PORT=10000
+          -e Cors__AllowedOrigins__0=https://race.mateuszkropidlowski.dev
+          -e Cors__AllowedOrigins__1=http://127.0.0.1:5188
+          -p 127.0.0.1:15050:10000 race-pace-api:ci
+      - run: node --test tests/container.test.mjs
+      - run: npm ci
+        working-directory: src/Web
+      - run: npm run build
+        working-directory: src/Web
+      - run: npx playwright install --with-deps chromium
+        working-directory: src/Web
+      - run: npm test
+        working-directory: src/Web
+        env:
+          TEST_LIVE_API: '1'
+          VITE_API_BASE_URL: http://127.0.0.1:15050
+      - if: failure()
+        run: docker logs race-api || true

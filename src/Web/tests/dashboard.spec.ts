@@ -1,0 +1,142 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { Comparison, Race, Series } from '../src/data'
+
+const races: Race[] = [
+  { id: 'italy-2024', name: 'Italian Grand Prix', year: 2024, totalLaps: 53, source: 'synthetic' },
+  { id: 'britain-2024', name: 'British Grand Prix', year: 2024, totalLaps: 52, source: 'openf1' }
+]
+const drivers = [
+  { number: 16, code: 'LEC', name: 'Charles Leclerc', color: '#f44354', team: 'Ferrari' },
+  { number: 81, code: 'PIA', name: 'Oscar Piastri', color: '#ff8700', team: 'McLaren' },
+  { number: 4, code: 'NOR', name: 'Lando Norris', color: '#ff8700', team: 'McLaren' }
+]
+const comparison = (race: Race, params: URLSearchParams): Comparison => {
+  const from = Number(params.get('from') || 1)
+  const to = Number(params.get('to') || race.totalLaps)
+  const filtered = params.get('filtered') !== 'false'
+  const series = (number: number): Series => {
+    const laps = Array.from({ length: to - from + 1 }, (_, i) => {
+      const lap = from + i
+      const included = lap !== 12 && (!filtered || ![1, 20, 21].includes(lap))
+      const timeMs =
+        lap === 12 && number === 16 ? null : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
+      return { lap, included, timeMs }
+    })
+    const times = laps
+      .flatMap((item) => (item.included && item.timeMs !== null ? [item.timeMs] : []))
+      .sort((a, b) => a - b)
+    const medianMs = times.length
+      ? (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2
+      : null
+    return {
+      ...drivers.find((item) => item.number === number)!,
+      medianMs,
+      laps,
+      pits: [{ lap: 20, laneMs: 23670, stopMs: number === 16 ? null : 2230 }],
+      stints: [
+        { from: 1, to: 20, compound: 'MEDIUM' },
+        { from: 21, to: race.totalLaps, compound: number === 4 ? null : 'HARD' }
+      ]
+    }
+  }
+  const driverA = series(Number(params.get('driverA') || 16))
+  const driverB = series(Number(params.get('driverB') || 81))
+  const sampleSize = driverA.laps.filter((lap) => lap.included).length
+  return {
+    race,
+    driverA,
+    driverB,
+    from,
+    to,
+    filtered,
+    sampleSize,
+    deltaMs: sampleSize ? driverA.medianMs! - driverB.medianMs! : null
+  }
+}
+
+const mock = async (page: Page, state: { offline?: boolean; hold?: Promise<void> } = {}) => {
+  await page.route('**/demo.json', (route) =>
+    route.fulfill({
+      json: { races, drivers, comparison: comparison(races[0], new URLSearchParams()) }
+    })
+  )
+  await page.route('**/api/races**', async (route) => {
+    await state.hold
+    if (state.offline) return route.fulfill({ status: 503 })
+    const url = new URL(route.request().url())
+    const race = races.find((item) => url.pathname.includes(item.id))
+    if (url.pathname.endsWith('/drivers')) return route.fulfill({ json: drivers })
+    return route.fulfill({ json: race ? comparison(race, url.searchParams) : races })
+  })
+  await page.goto('/')
+}
+
+test('saved comparison works while API wakes and is removed on selection change', async ({ page }) => {
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await mock(page, { hold })
+  await expect(page.getByText(/Saved example/)).toBeVisible()
+  await expect(page.getByText('Synthetic data')).toBeVisible()
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByLabel('Driver B').selectOption('4')
+  await expect(page.getByText('Loading race data…')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Pace summary' })).toHaveCount(0)
+  release()
+  await expect(page.getByRole('heading', { name: 'NOR', exact: true })).toBeVisible()
+  await expect(page.getByText(/Saved example/)).toHaveCount(0)
+})
+
+test('offline preview, failure and retry', async ({ page }) => {
+  const state = { offline: true }
+  await mock(page, state)
+  await expect(page.getByText(/Saved example/)).toBeVisible()
+  await expect(page.getByText(/API unavailable/)).toBeVisible()
+  await page.getByRole('button', { name: 'Swap drivers' }).click()
+  await expect(page.getByText('Median delta')).toHaveCount(0)
+  state.offline = false
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByText('Median delta')).toBeVisible()
+  await expect(page.getByLabel('Driver A')).toHaveValue('81')
+})
+
+test('syncs keyboard cursor, pit markers and accessible table', async ({ page }) => {
+  await mock(page)
+  const chart = page.getByLabel('Lap chart cursor')
+  await chart.press('ArrowRight')
+  await expect(page.getByLabel('Tyre strategy cursor')).toHaveValue('3')
+  await page.getByRole('button', { name: /Lap 20.*Lane 23.670s$/ }).click()
+  await expect(chart).toHaveValue('20')
+  await expect(page.getByText(/Stationary 2.230s/)).toBeVisible()
+  await page.getByText('Lap data', { exact: true }).click()
+  await page.getByRole('button', { name: 'Lap 12', exact: true }).press('Enter')
+  await expect(chart).toHaveValue('12')
+  await expect(page.getByRole('row', { name: /Lap 12/ })).toContainText('Excluded')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('range, sample, race and share link restore', async ({ page, context }) => {
+  await mock(page)
+  await page.getByLabel('Last lap').selectOption('1')
+  await expect(page.getByText('No common laps')).toBeVisible()
+  await page.getByText('Clean laps', { exact: true }).click()
+  await expect(page.getByText('1 of 1 laps included')).toBeVisible()
+  await expect(page.getByText('No stops in range')).toHaveCount(2)
+  await page.getByLabel('Race', { exact: true }).selectOption('britain-2024')
+  await expect(page.getByText('Data · OpenF1')).toBeVisible()
+  await page.getByLabel('Driver A').selectOption('4')
+  await page.getByLabel('First lap').selectOption('24')
+  await page.getByText('Clean laps', { exact: true }).click()
+  await expect(page.getByText('29 of 29 laps included')).toBeVisible()
+  await expect(page.getByText(/^unknown$/i).first()).toBeVisible()
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('button', { name: 'Share view' }).click()
+  await expect(page.getByText('Copied')).toBeVisible()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toContain('race=britain-2024&driverA=4&driverB=81&from=24&to=52&filtered=false')
+  await page.goto(link)
+  await expect(page.getByLabel('Driver A')).toHaveValue('4')
+  await expect(page.getByText('29 of 29 laps included')).toBeVisible()
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+})

@@ -1,0 +1,24 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ink: #0d0f13;
+  --color-panel: #16191f;
+  --color-edge: #30343e;
+  --color-muted: #a4acbb;
+  --color-lime: #c0fa54;
+  --font-sans: 'Inter Variable', sans-serif;
+  --font-display: 'Barlow Condensed', sans-serif;
+}
+
+@layer base {
+  :root { color-scheme: dark; font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--color-lime); outline-offset: 3px; }
+  button:enabled, select, summary { cursor: pointer; }
+}
+
+@layer components {
+  .label { @apply text-[11px] leading-4 font-semibold tracking-[.12em] text-muted uppercase; }
+  .panel { @apply rounded-xl border border-edge bg-panel; }
+  .action { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-edge bg-panel px-4 py-2.5 text-sm font-semibold transition hover:border-muted disabled:opacity-50; }
+  .heading { @apply font-display text-2xl leading-none font-semibold uppercase; }
+}

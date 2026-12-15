@@ -1,0 +1,51 @@
+import { events, roster } from './events.mjs'
+
+// Invented pace, distances and strategies. Short runs exercise retirement handling.
+const scenarios = {
+  'italy-2024': { pace: 84200, shortRuns: { 22: 9 } },
+  'britain-2024': { pace: 90600, shortRuns: { 10: 0, 63: 32 } },
+  'abu-dhabi-2024': { pace: 89400, shortRuns: { 11: 1, 30: 54, 43: 24, 77: 29 } }
+}
+
+const simulate = (event, driver, index) => {
+  const { pace, shortRuns } = scenarios[event.id]
+  const { number } = driver
+  const distance = shortRuns[number] ?? event.totalLaps
+  const wet = event.id === 'britain-2024'
+  const stops = wet ? [24 + number % 4, 38 + index % 4]
+    : index % 2 ? [13 + number % 6, 33 + index % 5] : [18 + number % 10]
+  const compounds = wet ? ['MEDIUM', 'INTERMEDIATE', 'SOFT'] : ['MEDIUM', 'HARD', 'HARD']
+  const pits = stops.filter(lap => lap < distance).map(lap => ({
+    lap,
+    laneMs: 21000 + (lap * number * 13) % 3200,
+    stopMs: event.id === 'abu-dhabi-2024' ? 2100 + (lap * number) % 800 : null
+  }))
+  const stints = distance ? [...pits.map(pit => pit.lap), distance].map((to, i) => ({
+    from: i ? pits[i - 1].lap + 1 : 1,
+    to,
+    compound: number === 77 && i === 0 ? null : compounds[i]
+  })) : []
+
+  let seed = event.key * number
+  const laps = stints.flatMap(({ from, to, compound }) =>
+    Array.from({ length: to - from + 1 }, (_, offset) => {
+      const lap = from + offset
+      seed = seed * 16807 % 2147483647
+      const pitLoss = lap === to && to < distance ? 4600 : lap === from ? (lap === 1 ? 5800 : 15600) : 0
+      const weather = compound === 'INTERMEDIATE' ? 12100 : 0
+      const base = pace + index * 93 - lap * 57 + offset * 78
+      const timeMs = base + weather + pitLoss + seed % 851 - 425
+      return { lap, timeMs: number === 24 && lap === 7 ? null : timeMs }
+    })
+  )
+  return { ...driver, laps, stints, pits }
+}
+
+export const synthetic = () => ({
+  version: 1,
+  races: events.map(({ key, ...race }) => ({
+    ...race,
+    source: 'synthetic',
+    drivers: roster(race).map((driver, index) => simulate({ ...race, key }, driver, index))
+  }))
+})
