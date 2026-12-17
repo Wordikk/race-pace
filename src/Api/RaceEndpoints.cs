@@ -11,6 +11,14 @@ internal static class RaceEndpoints
                     : UnknownRace())
             .Produces<Driver[]>()
             .ProducesProblem(404);
+        group.MapGet("/{id}/classification", (string id, RaceCatalog catalog) =>
+                catalog.Find(id) is { } race
+                    ? Results.Ok(RaceOrder.Build(race))
+                    : UnknownRace())
+            .WithSummary("Order the field by laps completed, then total time.")
+            .WithDescription("A missing lap time leaves the total unset. Drivers with fewer laps rank lower. This is not an official result.")
+            .Produces<Classification>()
+            .ProducesProblem(404);
         group.MapGet("/{id}/compare", Compare)
             .WithSummary("Compare medians on common timed laps (filtered by default).")
             .WithDescription("Filtering excludes lap 1 and both drivers' pit entry and exit laps. Delta is A minus B in milliseconds.")
@@ -25,7 +33,8 @@ internal static class RaceEndpoints
         var a = race.Drivers.Single(d => d.Number == 16);
         var b = race.Drivers.Single(d => d.Number == 81);
         return new(catalog.Summaries, Drivers(race),
-            PaceCalculator.Compare(race.Summary, a, b, 1, race.TotalLaps, true));
+            PaceCalculator.Compare(race.Summary, a, b, 1, race.TotalLaps, true),
+            RaceOrder.Build(race));
     }
 
     private static Driver[] Drivers(RaceData race) => race.Drivers.Select(d => d.Summary).ToArray();

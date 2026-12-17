@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export type Race = {
   id: string
@@ -30,7 +30,19 @@ export type Comparison = {
   driverA: Series
   driverB: Series
 }
-type Demo = { races: Race[]; drivers: Driver[]; comparison: Comparison }
+export type ClassifiedDriver = Driver & {
+  position: number
+  laps: number
+  timeMs: number | null
+  gapMs: number | null
+}
+export type Classification = { race: Race; order: ClassifiedDriver[] }
+type Demo = {
+  races: Race[]
+  drivers: Driver[]
+  comparison: Comparison
+  classification?: Classification
+}
 type Selection = {
   race: string
   driverA: number
@@ -78,6 +90,7 @@ const queryFor = (selection: Selection) =>
 export const useComparison = () => {
   const [search, setSearch] = useState(location.search)
   const [attempt, setAttempt] = useState(0)
+  const retained = useRef<Comparison>(undefined)
   useEffect(() => {
     const handleBack = () => setSearch(location.search)
     window.addEventListener('popstate', handleBack)
@@ -123,6 +136,11 @@ export const useComparison = () => {
   const shareUrl = `${location.origin}${location.pathname}?${query}`
   query?.delete('race')
   const result = useResource<Comparison>(query && `${path}/compare?${query}`, attempt)
+  const classified = useResource<Classification>(known ? `${path}/classification` : undefined, attempt)
+  const classification =
+    classified.data?.race.id === raceId && classified.data.race.source === race?.source
+      ? classified.data
+      : demo?.classification
   const matches = (value?: Comparison) =>
     value &&
     selection &&
@@ -134,7 +152,19 @@ export const useComparison = () => {
     value.to === selection.to &&
     value.filtered === selection.filtered
   const live = matches(result.data)
-  const comparison = live ? result.data : matches(demo?.comparison) ? demo?.comparison : undefined
+  const preview = Boolean(!live && matches(demo?.comparison))
+  const fresh = live ? result.data : preview ? demo?.comparison : undefined
+  // Keep the last live comparison for this race until the next one arrives, so the
+  // page height stays put while a classification click loads the new pair.
+  if (live && result.data) retained.current = result.data
+  const reusable =
+    !fresh &&
+    !result.failed &&
+    retained.current?.race.id === raceId &&
+    retained.current.race.source === race?.source
+      ? retained.current
+      : undefined
+  const comparison = fresh ?? reusable
   const failed = Boolean(catalog.failed || (known && (roster.failed || result.failed || (result.data && !live))))
   const settled = Boolean(catalog.data || catalog.failed)
   const empty = settled && Boolean(races && (!race || (drivers && drivers.length < 2)))
@@ -154,11 +184,12 @@ export const useComparison = () => {
     drivers,
     selection,
     comparison,
+    classification,
     shareUrl,
     navigate,
     empty,
     failed,
-    preview: Boolean(comparison && !live),
+    preview,
     retry: () => setAttempt((value) => value + 1)
   }
 }

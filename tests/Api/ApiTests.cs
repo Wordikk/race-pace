@@ -59,8 +59,29 @@ public class ApiTests(TestServer server) : IClassFixture<TestServer>
         Assert.Equal(JsonValueKind.Null, root.GetProperty("driverB").GetProperty("stints")[0].GetProperty("compound").ValueKind);
     }
 
+    [Fact]
+    public async Task ClassificationRanksLongerRunsAheadOfACompleteShorterRun()
+    {
+        using var client = server.CreateClient();
+        using var json = JsonDocument.Parse(await client.GetStringAsync(RACE + "/classification"));
+        var order = json.RootElement.GetProperty("order");
+        Assert.Equal(2, order.GetArrayLength());
+        var first = order[0];
+        Assert.Equal(1, first.GetProperty("position").GetInt32());
+        Assert.Equal(16, first.GetProperty("number").GetInt32());
+        Assert.Equal(12, first.GetProperty("laps").GetInt32());
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("timeMs").ValueKind);
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("gapMs").ValueKind);
+        var second = order[1];
+        Assert.Equal(81, second.GetProperty("number").GetInt32());
+        Assert.Equal(10, second.GetProperty("laps").GetInt32());
+        Assert.Equal(935000, second.GetProperty("timeMs").GetInt32());
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("gapMs").ValueKind);
+    }
+
     [Theory]
     [InlineData("/api/races/missing/drivers", 404)]
+    [InlineData("/api/races/missing/classification", 404)]
     [InlineData("/api/races/missing/compare?driverA=16&driverB=81", 404)]
     [InlineData(RACE + "/compare?driverA=16", 400)]
     [InlineData(RACE + "/compare?driverA=16&driverB=16", 400)]

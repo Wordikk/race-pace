@@ -18,7 +18,7 @@ The dashboard shows a saved synthetic example while the free API wakes. Public d
 
 ## First version
 
-- Any two drivers from the 2024 Italian, British and Abu Dhabi Grands Prix.
+- Any two drivers from six Grands Prix: Italy, Britain and Abu Dhabi in 2024, Australia in 2025, and Belgium and São Paulo in 2026. Spa is 44 laps and Interlagos is 71. The 2026 races include Audi and Cadillac, so each has 22 cars.
 - Median race pace, lap times, tyre strategy and pit-stop time.
 - A shareable link that restores the selected race, drivers and lap range.
 - An ASP.NET Core API and a React dashboard, with a prepared comparison shown before the API wakes up.
@@ -44,13 +44,13 @@ Open [the dashboard](http://localhost:5173), [OpenAPI](http://localhost:5050/ope
 
 ## Method
 
-Both medians use the same lap numbers within the inclusive range. A missing time excludes that lap for both drivers. Clean laps also excludes lap 1 and both drivers’ pit entry and following laps. It does not adjust for traffic, weather or safety cars. Delta is median A minus median B in milliseconds, not race position or cumulative gap. An empty sample has no delta. Lane time already includes stationary time.
+Both medians use the same lap numbers within the inclusive range. A missing time excludes that lap for both drivers. Clean laps also excludes lap 1 and both drivers’ pit entry and following laps. It does not adjust for traffic, weather or safety cars. Delta is median A minus median B in milliseconds, not race position or cumulative gap. An empty sample has no delta. Lane time already includes stationary time. The classification card orders the field by laps completed, then by the sum of lap times. A missing time leaves that total unset. On the public demo that order is simulated, not the official result.
 
 ## Later
 
 Show which driver did not finish or was disqualified. A shorter run currently stays a shorter sample: the comparison drops any lap that lacks a time for either driver, and the data does not carry a finish status.
 
-Publish historical timings only after the rights are settled. Until then the public demo stays synthetic and the OpenF1 export stays on the local machine. The OpenF1 licence and Formula 1's timing guidelines leave three full races in a professional portfolio unresolved.
+Publish historical timings only after the rights are settled. Until then the public demo stays synthetic and the OpenF1 export stays on the local machine. The OpenF1 licence and Formula 1's timing guidelines leave the historical races in a professional portfolio unresolved.
 
 Mark or set aside safety-car and virtual-safety-car laps. They still count in the median, and the chart draws them like any other lap, so a slow lap reads as pace. Clean laps removes lap 1 and both drivers' pit entry and exit laps.
 

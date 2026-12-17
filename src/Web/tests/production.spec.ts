@@ -20,12 +20,12 @@ test('live dashboard loads the saved example then reaches the API', async ({ pag
   await expect(page.getByText(/Saved example|API unavailable/)).toHaveCount(0)
 })
 
-test('three races, pair change and share link restore', async ({ page, context }) => {
+test('race list, pair change and share link restore', async ({ page, context }) => {
   await page.goto(`${origin}/`)
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
   const race = picker(page, 'Race')
   await race.click()
-  await expect(page.getByRole('option')).toHaveCount(3)
+  await expect(page.getByRole('option')).toHaveCount(6)
   await page.getByRole('option', { name: 'British Grand Prix 2024', exact: true }).click()
   await choose(page, 'Driver A', 'GAS · Pierre Gasly · Alpine')
   await expect(page.getByText('No common laps')).toBeVisible()

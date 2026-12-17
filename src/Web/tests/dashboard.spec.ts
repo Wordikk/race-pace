@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { Comparison, Race, Series } from '../src/data'
+import type { Classification, Comparison, Race, Series } from '../src/data'
 import { choose, picker } from './picker'
 
 const races: Race[] = [
@@ -55,10 +55,24 @@ const comparison = (race: Race, params: URLSearchParams): Comparison => {
   }
 }
 
+const classification = (race: Race): Classification => ({
+  race,
+  order: [
+    { ...drivers[1], position: 1, laps: race.totalLaps, timeMs: 4450000, gapMs: 0 },
+    { ...drivers[0], position: 2, laps: race.totalLaps, timeMs: 4452100, gapMs: 2100 },
+    { ...drivers[2], position: 3, laps: race.totalLaps - 2, timeMs: null, gapMs: null }
+  ]
+})
+
 const mock = async (page: Page, state: { offline?: boolean; hold?: Promise<void> } = {}) => {
   await page.route('**/demo.json', (route) =>
     route.fulfill({
-      json: { races, drivers, comparison: comparison(races[0], new URLSearchParams()) }
+      json: {
+        races,
+        drivers,
+        comparison: comparison(races[0], new URLSearchParams()),
+        classification: classification(races[0])
+      }
     })
   )
   await page.route('**/api/races**', async (route) => {
@@ -67,6 +81,8 @@ const mock = async (page: Page, state: { offline?: boolean; hold?: Promise<void>
     const url = new URL(route.request().url())
     const race = races.find((item) => url.pathname.includes(item.id))
     if (url.pathname.endsWith('/drivers')) return route.fulfill({ json: drivers })
+    if (url.pathname.endsWith('/classification'))
+      return route.fulfill({ json: race ? classification(race) : {} })
     return route.fulfill({ json: race ? comparison(race, url.searchParams) : races })
   })
   await page.goto('/')
@@ -79,13 +95,29 @@ test('saved comparison works while API wakes and is removed on selection change'
   })
   await mock(page, { hold })
   await expect(page.getByText(/Saved example/)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('Oscar Piastri')
+  await expect(page.getByText('Simulated order, not the race result.')).toBeVisible()
   await expect(page.getByText('Synthetic data')).toBeVisible()
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
-  await choose(page, 'Driver B', 'NOR · Lando Norris · McLaren')
+  const card = page.getByRole('region', { name: 'Race classification' })
+  const place = async () => Math.round((await card.boundingBox())?.y ?? -1)
+  const norris = page.getByRole('button', { name: 'Set as Driver B: Lando Norris' })
+  await norris.scrollIntoViewIfNeeded()
+  const before = await place()
+  await norris.click()
+  expect(Math.abs((await place()) - before)).toBeLessThan(8)
   await expect(page.getByText('Loading race data…')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pace summary' })).toHaveCount(0)
   release()
   await expect(page.getByRole('heading', { name: 'NOR', exact: true })).toBeVisible()
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  const piastri = page.getByRole('button', { name: 'Set as Driver A: Oscar Piastri' })
+  await piastri.scrollIntoViewIfNeeded()
+  const settled = await place()
+  await piastri.click()
+  expect(Math.abs((await place()) - settled)).toBeLessThan(8)
+  await expect(picker(page, 'Driver A')).toContainText('Oscar Piastri')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
   await expect(page.getByText(/Saved example/)).toHaveCount(0)
 })
 

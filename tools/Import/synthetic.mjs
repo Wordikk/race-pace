@@ -1,10 +1,13 @@
-import { events, roster } from './events.mjs'
+import { catalog, roster } from './events.mjs'
 
 // Invented pace, distances and strategies. Short runs exercise retirement handling.
 const scenarios = {
   'italy-2024': { pace: 84200, shortRuns: { 22: 9 } },
   'britain-2024': { pace: 90600, shortRuns: { 10: 0, 63: 32 } },
-  'abu-dhabi-2024': { pace: 89400, shortRuns: { 11: 1, 30: 54, 43: 24, 77: 29 } }
+  'abu-dhabi-2024': { pace: 89400, shortRuns: { 11: 1, 30: 54, 43: 24, 77: 29 } },
+  'australia-2025': { pace: 81200, shortRuns: { 18: 44 } },
+  'belgium-2026': { pace: 106800, shortRuns: { 23: 18 } },
+  'sao-paulo-2026': { pace: 73200, shortRuns: { 77: 40 } }
 }
 
 const simulate = (event, driver, index) => {
@@ -18,15 +21,15 @@ const simulate = (event, driver, index) => {
   const pits = stops.filter(lap => lap < distance).map(lap => ({
     lap,
     laneMs: 21000 + (lap * number * 13) % 3200,
-    stopMs: event.id === 'abu-dhabi-2024' ? 2100 + (lap * number) % 800 : null
+    stopMs: event.id === 'abu-dhabi-2024' || event.year >= 2025 ? 2100 + (lap * number) % 800 : null
   }))
   const stints = distance ? [...pits.map(pit => pit.lap), distance].map((to, i) => ({
     from: i ? pits[i - 1].lap + 1 : 1,
     to,
-    compound: number === 77 && i === 0 ? null : compounds[i]
+    compound: event.year === 2024 && number === 77 && i === 0 ? null : compounds[i]
   })) : []
 
-  let seed = event.key * number
+  let seed = (event.key ?? event.seed) * number
   const laps = stints.flatMap(({ from, to, compound }) =>
     Array.from({ length: to - from + 1 }, (_, offset) => {
       const lap = from + offset
@@ -35,7 +38,7 @@ const simulate = (event, driver, index) => {
       const weather = compound === 'INTERMEDIATE' ? 12100 : 0
       const base = pace + index * 93 - lap * 57 + offset * 78
       const timeMs = base + weather + pitLoss + seed % 851 - 425
-      return { lap, timeMs: number === 24 && lap === 7 ? null : timeMs }
+      return { lap, timeMs: event.year === 2024 && number === 24 && lap === 7 ? null : timeMs }
     })
   )
   return { ...driver, laps, stints, pits }
@@ -43,9 +46,9 @@ const simulate = (event, driver, index) => {
 
 export const synthetic = () => ({
   version: 1,
-  races: events.map(({ key, ...race }) => ({
+  races: catalog.map(({ key, seed, ...race }) => ({
     ...race,
     source: 'synthetic',
-    drivers: roster(race).map((driver, index) => simulate({ ...race, key }, driver, index))
+    drivers: roster(race).map((driver, index) => simulate({ ...race, key, seed }, driver, index))
   }))
 })

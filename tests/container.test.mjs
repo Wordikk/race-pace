@@ -23,11 +23,11 @@ test('container serves the same synthetic race and comparison as the web preview
   }
   const races = await get('/api/races')
   assert.deepEqual(races, demo.races)
-  assert.equal(races.length, 3)
+  assert.equal(races.length, 6)
   for (const race of races) {
     assert.equal(race.source, 'synthetic')
     const drivers = await get(`/api/races/${race.id}/drivers`)
-    assert.equal(new Set(drivers.map(driver => driver.number)).size, 20)
+    assert.equal(new Set(drivers.map(driver => driver.number)).size, race.year === 2026 ? 22 : 20)
     if (race.id === 'italy-2024') assert.deepEqual(drivers, demo.drivers)
   }
   const result = await get('/api/races/italy-2024/compare?driverA=16&driverB=81')

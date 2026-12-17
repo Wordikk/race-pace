@@ -8,7 +8,7 @@ node --test tools/Import/import.test.mjs
 node tools/Import/index.mjs openf1
 ```
 
-- `synthetic` rebuilds `data/races.json` offline. Only this file is intended for the demo. The event names, lengths and participant identities are factual. Times, strategies, race distances per driver and missing measurements are illustrative. Italy opens with Leclerc (one stop) and Piastri (two). Britain includes a no-start example with empty arrays.
+- `synthetic` rebuilds `data/races.json` offline. Only this file is intended for the demo. It contains the three 2024 races plus Australia 2025, Belgium 2026 and São Paulo 2026. The event names, lengths and participant identities are factual. Australia 2025 is 57 laps, Spa is 44 and Interlagos is 71. The 2026 races use that season's 22-car field. São Paulo has Rafael Câmara at Haas. Times, strategies, race distances per driver and missing measurements are illustrative. Italy opens with Leclerc (one stop) and Piastri (two). Britain includes a no-start example with empty arrays.
 - The offline tests compare the generated document to the demo file and exercise normalization, validation and throttling.
 - `openf1` writes only `data/local/races.json` (ignored by Git). Never publish the local directory or glob the entire data tree into a deployment. Raw responses stay in memory. The CLI reports missing measurements and shorter runs before writing. It does not fall back to invented observations. The API reads that file only in Development when `RACEPACE_DATA` is set to its path. `--export` and a Production host reject it.
 

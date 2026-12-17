@@ -11,15 +11,35 @@ test('checked-in demo is reproducible and includes all race-specific entries', a
   assert.deepEqual(JSON.parse(file), data)
   assert.equal(data.version, 1)
   const [italy, britain, finale] = data.races
-  assert.deepEqual(data.races.map(r => r.totalLaps), [53, 52, 58])
+  assert.deepEqual(data.races.map(r => [r.id, r.totalLaps, r.drivers.length]), [
+    ['italy-2024', 53, 20],
+    ['britain-2024', 52, 20],
+    ['abu-dhabi-2024', 58, 20],
+    ['australia-2025', 57, 20],
+    ['belgium-2026', 44, 22],
+    ['sao-paulo-2026', 71, 22]
+  ])
   assert.deepEqual(italy.drivers.slice(0, 2).map(d => [d.number, d.pits.length]), [[16, 1], [81, 2]])
   assert.equal(britain.drivers.find(d => d.code === 'GAS').laps.length, 0)
   assert.ok(britain.drivers.some(d => d.code === 'SAR'))
   assert.ok(finale.drivers.some(d => d.code === 'DOO'))
   assert.ok(finale.drivers.some(d => d.code === 'LAW'))
+  const melbourne = data.races.find(race => race.id === 'australia-2025')
+  assert.equal(melbourne.drivers.find(d => d.code === 'DOO').number, 7)
+  assert.equal(melbourne.drivers.find(d => d.code === 'ANT').team, 'Mercedes')
+  const spa = data.races.find(race => race.id === 'belgium-2026')
+  assert.equal(spa.drivers.find(d => d.code === 'NOR').number, 1)
+  assert.equal(spa.drivers.find(d => d.code === 'VER').number, 3)
+  assert.equal(spa.drivers.find(d => d.code === 'OCO').team, 'Haas')
+  assert.equal(spa.drivers.find(d => d.code === 'LIN').team, 'Racing Bulls')
+  const interlagos = data.races.find(race => race.id === 'sao-paulo-2026')
+  assert.equal(interlagos.drivers.find(d => d.code === 'CAM').team, 'Haas')
+  assert.equal(interlagos.drivers.find(d => d.code === 'OCO'), undefined)
+  assert.ok(interlagos.drivers.some(d => d.team === 'Audi' && d.code === 'BOR'))
+  assert.ok(interlagos.drivers.some(d => d.team === 'Cadillac' && d.code === 'PER'))
   for (const race of data.races) {
     assert.equal(race.source, 'synthetic')
-    assert.equal(new Set(race.drivers.map(d => d.number)).size, 20)
+    assert.equal(new Set(race.drivers.map(d => d.number)).size, race.drivers.length)
     for (const driver of race.drivers) {
       assert.match(driver.color, /^#[0-9a-f]{6}$/i)
       assert.deepEqual(driver.pits.map(p => p.lap + 1), driver.stints.slice(1).map(s => s.from))

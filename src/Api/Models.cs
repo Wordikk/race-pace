@@ -16,7 +16,13 @@ public record Comparison(
     Race Race, int From, int To, bool Filtered, int SampleSize, double? DeltaMs,
     Series DriverA, Series DriverB);
 
-public record Example(Race[] Races, Driver[] Drivers, Comparison Comparison);
+public record ClassifiedDriver(
+    int Position, int Number, string Code, string Name, string Team, string Color,
+    int Laps, int? TimeMs, int? GapMs);
+
+public record Classification(Race Race, ClassifiedDriver[] Order);
+
+public record Example(Race[] Races, Driver[] Drivers, Comparison Comparison, Classification Classification);
 
 internal record RaceFile(int Version, RaceData[] Races);
 

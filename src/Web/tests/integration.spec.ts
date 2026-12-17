@@ -15,7 +15,7 @@ test('real API replaces the preview and restores a custom comparison', async ({ 
   const race = picker(page, 'Race')
   const driver = picker(page, 'Driver A')
   await race.click()
-  await expect(page.getByRole('option')).toHaveCount(3)
+  await expect(page.getByRole('option')).toHaveCount(6)
   await page.getByRole('option', { name: 'British Grand Prix 2024', exact: true }).click()
   await driver.click()
   await expect(page.getByRole('option')).toHaveCount(20)
