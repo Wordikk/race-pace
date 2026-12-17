@@ -1,6 +1,6 @@
 # Race Pace
 
-Compare two Formula 1 drivers in one race: lap pace, tyre stints and pit stops.
+Compare two Formula 1 drivers in one race: lap pace, tyre stints, pit stops and the field order.
 
 An independent project by [Mateusz Kropidłowski](https://mateuszkropidlowski.dev). **Demo timings and strategies are simulated, not historical results.** See [data provenance and import instructions](tools/Import/README.md). The local OpenF1 export is excluded from Git and the API image.
 
@@ -20,6 +20,7 @@ The dashboard shows a saved synthetic example while the free API wakes. Public d
 
 - Any two drivers from six Grands Prix: Italy, Britain and Abu Dhabi in 2024, Australia in 2025, and Belgium and São Paulo in 2026. Spa is 44 laps and Interlagos is 71. The 2026 races include Audi and Cadillac, so each has 22 cars.
 - Median race pace, lap times, tyre strategy and pit-stop time.
+- A classification ordered by laps completed, then total time. The leader shows the race time, drivers on the same lap count show the gap, and a shorter run shows the laps behind. Click a driver to set Driver A or Driver B. A stopwatch marks the fastest total. On the public demo that order is simulated, not the official result.
 - A shareable link that restores the selected race, drivers and lap range.
 - An ASP.NET Core API and a React dashboard, with a prepared comparison shown before the API wakes up.
 
@@ -40,11 +41,11 @@ npm ci
 npm run dev
 ```
 
-Open [the dashboard](http://localhost:5173), [OpenAPI](http://localhost:5050/openapi/v1.json) or the [default comparison](http://localhost:5050/api/races/italy-2024/compare?driverA=16&driverB=81).
+Open [the dashboard](http://localhost:5173), [OpenAPI](http://localhost:5050/openapi/v1.json), the [default comparison](http://localhost:5050/api/races/italy-2024/compare?driverA=16&driverB=81) or the [Italy classification](http://localhost:5050/api/races/italy-2024/classification).
 
 ## Method
 
-Both medians use the same lap numbers within the inclusive range. A missing time excludes that lap for both drivers. Clean laps also excludes lap 1 and both drivers’ pit entry and following laps. It does not adjust for traffic, weather or safety cars. Delta is median A minus median B in milliseconds, not race position or cumulative gap. An empty sample has no delta. Lane time already includes stationary time. The classification card orders the field by laps completed, then by the sum of lap times. A missing time leaves that total unset. On the public demo that order is simulated, not the official result.
+Both medians use the same lap numbers within the inclusive range. A missing time excludes that lap for both drivers. Clean laps also excludes lap 1 and both drivers’ pit entry and following laps. It does not adjust for traffic, weather or safety cars. Delta is median A minus median B in milliseconds, not race position or cumulative gap. An empty sample has no delta. Lane time already includes stationary time. The classification card orders the field by laps completed, then by the sum of lap times. A missing time leaves that total unset. Drivers who completed the leader’s lap count show the gap. A shorter run shows the laps behind. On the public demo that order is simulated, not the official result.
 
 ## Later
 
