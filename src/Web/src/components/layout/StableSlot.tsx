@@ -4,9 +4,16 @@ export const StableSlot = ({ reserve, children }: { reserve: boolean; children: 
   const slot = useRef<HTMLDivElement>(null)
   const height = useRef(0)
   useLayoutEffect(() => {
-    if (reserve || !slot.current) return
-    height.current = slot.current.offsetHeight
-  })
+    const node = slot.current
+    if (!node || reserve) return
+    const measure = () => {
+      height.current = node.offsetHeight
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [reserve])
   return (
     <div
       ref={slot}
