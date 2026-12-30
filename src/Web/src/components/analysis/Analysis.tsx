@@ -56,8 +56,8 @@ export const Analysis = ({ value }: { value: Comparison }) => {
       <Plot {...cursor} />
       <p className="text-xs leading-5 text-muted" id="method">
         Only laps timed for both drivers count toward the chart and medians. The Clean laps filter also
-        excludes lap 1 and both drivers’ pit entry and exit laps. Delta compares median times, not race
-        position.
+        excludes lap 1 and both drivers’ pit entry and exit laps. A missing time still drops that lap even
+        when a driver did not finish or was disqualified. Delta compares median times, not race position.
       </p>
       <Strategy {...cursor} />
       <div className="mt-4">

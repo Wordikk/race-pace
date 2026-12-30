@@ -16,7 +16,7 @@ internal static class RaceEndpoints
                     ? Results.Ok(RaceOrder.Build(race))
                     : UnknownRace())
             .WithSummary("Order the field by laps completed, then total time.")
-            .WithDescription("A missing lap time leaves the total unset. Drivers with fewer laps rank lower. This is not an official result.")
+            .WithDescription("A missing lap time leaves the total unset. Drivers with fewer laps rank lower. Each driver carries finishStatus finished, dnf, dns or dsq. Finish status does not change the order. This is not an official result.")
             .Produces<Classification>()
             .ProducesProblem(404);
         group.MapGet("/{id}/compare", Compare)

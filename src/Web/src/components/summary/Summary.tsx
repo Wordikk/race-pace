@@ -1,5 +1,6 @@
 import { Timer } from 'lucide-react'
 import { seconds, time, type Comparison, type Series } from '../../data'
+import { FinishStatus } from '../classification/FinishStatus'
 
 const DriverSummary = ({
   series,
@@ -32,6 +33,7 @@ const DriverSummary = ({
       </span>
       <div className="flex flex-wrap items-center gap-x-3">
         <h2 className="heading">{series.code}</h2>
+        <FinishStatus status={series.finishStatus} />
         <span className="text-xs text-muted">{series.team}</span>
       </div>
       <p className="mt-2 font-display text-[min(23cqw,3rem)] leading-none font-semibold tracking-wide">

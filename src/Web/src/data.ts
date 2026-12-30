@@ -7,12 +7,14 @@ export type Race = {
   totalLaps: number
   source: 'openf1' | 'synthetic'
 }
+export type FinishStatus = 'finished' | 'dnf' | 'dns' | 'dsq'
 export type Driver = {
   number: number
   code: string
   name: string
   team: string
   color: string
+  finishStatus: FinishStatus
 }
 export type Series = Driver & {
   medianMs: number | null

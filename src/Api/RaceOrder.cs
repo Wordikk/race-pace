@@ -25,7 +25,7 @@ internal static class RaceOrder
                 : null;
             return new ClassifiedDriver(
                 index + 1, row.driver.Number, row.driver.Code, row.driver.Name,
-                row.driver.Team, row.driver.Color, row.laps, row.total, gap);
+                row.driver.Team, row.driver.Color, row.driver.FinishStatus, row.laps, row.total, gap);
         }).ToArray();
 
         return new Classification(race.Summary, order);

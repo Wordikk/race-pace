@@ -7,9 +7,9 @@ const races: Race[] = [
   { id: 'britain-2024', name: 'British Grand Prix', year: 2024, totalLaps: 52, source: 'openf1' }
 ]
 const drivers = [
-  { number: 16, code: 'LEC', name: 'Charles Leclerc', color: '#f44354', team: 'Ferrari' },
-  { number: 81, code: 'PIA', name: 'Oscar Piastri', color: '#ff8700', team: 'McLaren' },
-  { number: 4, code: 'NOR', name: 'Lando Norris', color: '#ff8700', team: 'McLaren' }
+  { number: 16, code: 'LEC', name: 'Charles Leclerc', color: '#f44354', team: 'Ferrari', finishStatus: 'finished' as const },
+  { number: 81, code: 'PIA', name: 'Oscar Piastri', color: '#ff8700', team: 'McLaren', finishStatus: 'finished' as const },
+  { number: 4, code: 'NOR', name: 'Lando Norris', color: '#ff8700', team: 'McLaren', finishStatus: 'dnf' as const }
 ]
 const comparison = (race: Race, params: URLSearchParams): Comparison => {
   const from = Number(params.get('from') || 1)
@@ -60,7 +60,7 @@ const classification = (race: Race): Classification => ({
   order: [
     { ...drivers[1], position: 1, laps: race.totalLaps, timeMs: 4450000, gapMs: 0 },
     { ...drivers[0], position: 2, laps: race.totalLaps, timeMs: 4452100, gapMs: 2100 },
-    { ...drivers[2], position: 3, laps: race.totalLaps - 2, timeMs: null, gapMs: null }
+    { ...drivers[2], position: 3, laps: race.totalLaps - 2, timeMs: null, gapMs: null, finishStatus: 'dnf' }
   ]
 })
 
@@ -97,6 +97,7 @@ test('saved comparison works while API wakes and is removed on selection change'
   await expect(page.getByText(/Saved example/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('Oscar Piastri')
   await expect(page.getByText('Simulated order, not the race result.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('DNF')
   await expect(page.getByText('Synthetic data')).toBeVisible()
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
   const card = page.getByRole('region', { name: 'Race classification' })
