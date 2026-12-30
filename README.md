@@ -55,6 +55,8 @@ Publish historical timings only after the rights are settled. Until then the pub
 
 Mark or set aside safety-car and virtual-safety-car laps. They still count in the median, and the chart draws them like any other lap, so a slow lap reads as pace. Clean laps removes lap 1 and both drivers' pit entry and exit laps.
 
+Replay the race in 2D, lap by lap, with a slider or play. Highlight Driver A and Driver B, and show pits, safety-car and virtual-safety-car periods, and finish status. Place each car from cumulative lap times as the gap to the leader or a fraction of a lap, not from GPS, and label that position as estimated. Track outlines could come from the unofficial bacinger/f1-circuits GeoJSON, which is MIT-licensed and needs attribution; the author notes that the initial data came from a Google My Maps map. The public demo stays synthetic. Keep the view in 2D: lap-level data would not show more in 3D.
+
 ## Verification and deployment
 
 Run `node --test tools/Import/import.test.mjs` and `dotnet test RacePace.slnx -c Release` from the root. Regenerate the saved example after changing demo data or calculations with `dotnet run --project src/Api -- --export src/Web/public/demo.json`.
