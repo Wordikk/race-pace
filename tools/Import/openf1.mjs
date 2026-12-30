@@ -112,6 +112,7 @@ export const normalize = ({ key, ...race }, tables) => {
     }
   }
   unique(tables.drivers, 'driver_number', race.id)
+  unique(tables.session_result, 'driver_number', `${race.id} session_result`)
   const drivers = participants.map(({ number, code }) => {
     const label = `${race.id} #${number}`
     const rows = table => tables[table].filter(row => row.driver_number === number)
@@ -135,6 +136,18 @@ export const normalize = ({ key, ...race }, tables) => {
       laneMs: milliseconds(row.lane_duration ?? row.pit_duration),
       stopMs: milliseconds(row.stop_duration)
     }))
+    const [result] = rows('session_result')
+    assert(result, `${label}: missing session result`)
+    const flags = ['dnf', 'dns', 'dsq'].filter(flag => result[flag] === true)
+    assert(flags.length <= 1, `${label}: conflicting finish flags`)
+    assert(['dnf', 'dns', 'dsq'].every(flag => result[flag] === true || result[flag] === false), `${label}: invalid finish flags`)
+    const status = result.dsq ? 'dsq' : result.dns ? 'dns' : result.dnf ? 'dnf' : 'finished'
+    if (status === 'dns' && !laps.length && !stints.length && !pits.length) {
+      return {
+        number, code, name: `${driver.first_name} ${driver.last_name}`,
+        team: driver.team_name, color: `#${driver.team_colour}`, finishStatus: status, laps, stints, pits
+      }
+    }
     assert(laps.length && stints.length, `${label}: missing laps or stints`)
     let last = 0
     for (const { from, to } of stints) {
@@ -148,7 +161,7 @@ export const normalize = ({ key, ...race }, tables) => {
     assert.deepEqual(entries, rawLaps.filter(l => l.is_pit_out_lap).map(l => l.lap_number - 1), `${label}: pit/out-lap mismatch`)
     return {
       number, code, name: `${driver.first_name} ${driver.last_name}`,
-      team: driver.team_name, color: `#${driver.team_colour}`, laps, stints, pits
+      team: driver.team_name, color: `#${driver.team_colour}`, finishStatus: status, laps, stints, pits
     }
   })
   assert(drivers.some(d => d.laps.length === race.totalLaps), `${race.id}: incomplete race`)
@@ -172,7 +185,7 @@ export const historical = async (read = createReader()) => {
     assert(matches.length === 1 && matches[0].year === event.year && matches[0].session_name === 'Race',
       `${event.id}: missing, duplicate or incorrect session`)
     const tables = {}
-    for (const table of ['drivers', 'laps', 'stints', 'pit']) {
+    for (const table of ['drivers', 'laps', 'stints', 'pit', 'session_result']) {
       tables[table] = await read(`${table}?session_key=${event.key}`)
     }
     tables.race_control = await read(`race_control?session_key=${event.key}`, { allowEmpty: true })

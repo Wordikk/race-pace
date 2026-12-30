@@ -2,8 +2,12 @@ import { useState } from 'react'
 import { Flag, Timer } from 'lucide-react'
 import { seconds, time, type Classification, type ClassifiedDriver } from '../../data'
 import { Tooltip } from '../tooltip/Tooltip'
+import { FinishStatus } from './FinishStatus'
 
 const place = (row: ClassifiedDriver, leaderLaps: number) => {
+  if (row.finishStatus === 'dnf') return 'DNF'
+  if (row.finishStatus === 'dns') return 'DNS'
+  if (row.finishStatus === 'dsq') return 'DSQ'
   if (row.position === 1 && row.timeMs !== null) return time(row.timeMs)
   if (row.gapMs !== null && row.gapMs > 0) return `+${seconds(row.gapMs)}`
   if (row.laps === 0) return 'No laps'
@@ -49,7 +53,7 @@ export const ClassificationCard = ({
           </h2>
           <p className="mt-2 max-w-xl text-xs leading-5 text-muted">
             Click a driver to set Driver {side === 'driverA' ? 'A' : 'B'}. Ordered by laps completed, then
-            total time.
+            total time. DNF, DNS and DSQ are labeled; a shorter run is not itself a finish status.
             {value.race.source === 'synthetic' && ' Simulated order, not the race result.'}
           </p>
         </div>
@@ -97,6 +101,7 @@ export const ClassificationCard = ({
                   >
                     <span className="size-2 shrink-0 rounded-full" style={{ background: row.color }} />
                     <span className="font-semibold">{row.code}</span>
+                    <FinishStatus status={row.finishStatus} />
                     {mark && <span className="font-display text-base leading-none font-semibold text-lime">{mark}</span>}
                     <span className="max-sm:sr-only sm:min-w-0 sm:truncate">{row.name}</span>
                     <span className="max-md:sr-only md:min-w-0 md:truncate md:text-xs md:text-muted">{row.team}</span>

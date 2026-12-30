@@ -35,6 +35,7 @@ internal sealed class RaceCatalog
                 if (driver is null || driver.Number <= 0 || !numbers.Add(driver.Number)
                     || string.IsNullOrWhiteSpace(driver.Code) || string.IsNullOrWhiteSpace(driver.Name)
                     || string.IsNullOrWhiteSpace(driver.Team)
+                    || driver.FinishStatus is not ("finished" or "dnf" or "dns" or "dsq")
                     || !Regex.IsMatch(driver.Color, @"\A#[0-9a-fA-F]{6}\z"))
                     throw new InvalidDataException($"Invalid or duplicate driver in {race.Id}.");
 

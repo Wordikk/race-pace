@@ -64,7 +64,8 @@ export const Analysis = ({ value }: { value: Comparison }) => {
       <p className="text-xs leading-5 text-muted" id="method">
         Only laps timed for both drivers count toward the chart and medians. The Clean laps filter also
         excludes lap 1, both drivers’ pit entry and exit laps, and safety-car and virtual-safety-car laps.
-        Those neutralized laps stay marked on the chart. Delta compares median times, not race position.
+        Those neutralized laps stay marked on the chart. A missing time still drops that lap even when a
+        driver did not finish or was disqualified. Delta compares median times, not race position.
         Neutralization uses the race-control lap number, not each driver’s lap start.
       </p>
       <Strategy {...cursor} />

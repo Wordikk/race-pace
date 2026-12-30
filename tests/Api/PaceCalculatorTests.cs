@@ -30,6 +30,8 @@ public class PaceCalculatorTests
         Assert.Null(result.DriverA.Laps[10].TimeMs);
         Assert.Null(result.DriverB.Laps[11].TimeMs);
         Assert.Equal(90000, result.DriverA.Laps[11].TimeMs);
+        Assert.Equal("finished", result.DriverA.FinishStatus);
+        Assert.Equal("dnf", result.DriverB.FinishStatus);
     }
 
     [Fact]
@@ -106,6 +108,8 @@ public class PaceCalculatorTests
 
     [Theory]
     [InlineData("\"version\":2", "\"version\":1")]
+    [InlineData("\"finishStatus\":\"dnf\"", "\"finishStatus\":\"retired\"")]
+    [InlineData("\"finishStatus\":\"finished\"", "\"finishStatus\":\"\"")]
     [InlineData("\"number\":81", "\"number\":16")]
     [InlineData("\"lap\":12", "\"lap\":11")]
     [InlineData("\"lap\":12", "\"lap\":13")]

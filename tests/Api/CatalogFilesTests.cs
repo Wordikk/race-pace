@@ -38,6 +38,8 @@ public class CatalogFilesTests : IDisposable
         Assert.True(JsonNode.DeepEquals(example, preview));
         Assert.Equal(46, preview!["comparison"]!["sampleSize"]!.GetValue<int>());
         Assert.Equal(-2.5, preview["comparison"]!["deltaMs"]!.GetValue<double>());
+        Assert.Equal("finished", preview["comparison"]!["driverA"]!["finishStatus"]!.GetValue<string>());
+        Assert.Equal("finished", preview["comparison"]!["driverB"]!["finishStatus"]!.GetValue<string>());
     }
 
     public void Dispose() => Directory.Delete(directory, true);

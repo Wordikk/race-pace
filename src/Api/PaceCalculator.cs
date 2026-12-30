@@ -51,7 +51,7 @@ internal static class PaceCalculator
             ? null
             : ((double)times[(times.Length - 1) / 2] + times[times.Length / 2]) / 2;
 
-        return new(driver.Number, driver.Code, driver.Name, driver.Team, driver.Color,
+        return new(driver.Number, driver.Code, driver.Name, driver.Team, driver.Color, driver.FinishStatus,
             median, laps, driver.Stints, driver.Pits);
     }
 }

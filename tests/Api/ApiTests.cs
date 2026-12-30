@@ -35,7 +35,9 @@ public class ApiTests(TestServer server) : IClassFixture<TestServer>
         Assert.True(JsonNode.DeepEquals(example["drivers"], drivers));
         Assert.True(JsonNode.DeepEquals(example["comparison"], comparison));
         Assert.Equal(["id", "name", "source", "totalLaps", "year"], races[0]!.AsObject().Select(p => p.Key).Order());
-        Assert.Equal(["code", "color", "name", "number", "team"], drivers[0]!.AsObject().Select(p => p.Key).Order());
+        Assert.Equal(["code", "color", "finishStatus", "name", "number", "team"], drivers[0]!.AsObject().Select(p => p.Key).Order());
+        Assert.Equal("finished", drivers[0]!["finishStatus"]!.GetValue<string>());
+        Assert.Equal("dnf", comparison["driverB"]!["finishStatus"]!.GetValue<string>());
         Assert.True(comparison["filtered"]!.GetValue<bool>());
         Assert.Equal(3, comparison["sampleSize"]!.GetValue<int>());
         Assert.Equal(-2000, comparison["deltaMs"]!.GetValue<double>());
@@ -77,6 +79,8 @@ public class ApiTests(TestServer server) : IClassFixture<TestServer>
         Assert.Equal(JsonValueKind.Null, first.GetProperty("gapMs").ValueKind);
         var second = order[1];
         Assert.Equal(81, second.GetProperty("number").GetInt32());
+        Assert.Equal("finished", first.GetProperty("finishStatus").GetString());
+        Assert.Equal("dnf", second.GetProperty("finishStatus").GetString());
         Assert.Equal(10, second.GetProperty("laps").GetInt32());
         Assert.Equal(935000, second.GetProperty("timeMs").GetInt32());
         Assert.Equal(JsonValueKind.Null, second.GetProperty("gapMs").ValueKind);
