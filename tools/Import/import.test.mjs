@@ -2,15 +2,24 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { events, roster } from './events.mjs'
-import { createReader, historical, normalize } from './openf1.mjs'
+import { createReader, historical, normalize, periodsFromControl } from './openf1.mjs'
 import { synthetic } from './synthetic.mjs'
 
 test('checked-in demo is reproducible and includes all race-specific entries', async () => {
   const file = await readFile(new URL('../../data/races.json', import.meta.url), 'utf8')
   const data = synthetic()
   assert.deepEqual(JSON.parse(file), data)
-  assert.equal(data.version, 1)
+  assert.equal(data.version, 2)
   const [italy, britain, finale] = data.races
+  assert.deepEqual(italy.neutralizations, [])
+  assert.deepEqual(britain.neutralizations, [])
+  assert.deepEqual(finale.neutralizations, [])
+  assert.deepEqual(data.races.find(race => race.id === 'australia-2025').neutralizations, [
+    { kind: 'vsc', from: 30, to: 31 }
+  ])
+  for (const race of data.races.filter(race => race.id !== 'australia-2025')) {
+    assert.deepEqual(race.neutralizations, [])
+  }
   assert.deepEqual(data.races.map(r => [r.id, r.totalLaps, r.drivers.length]), [
     ['italy-2024', 53, 20],
     ['britain-2024', 52, 20],
@@ -106,4 +115,73 @@ test('spaces requests, honors Retry-After and fails on client errors', async () 
   assert.deepEqual(await read('laps'), [1])
   await assert.rejects(read('pit'), /HTTP 400/)
   assert.deepEqual(waits, [8000, 2100])
+})
+
+test('accepts an empty race-control table and still rejects empty lap tables', async () => {
+  const waits = []
+  const responses = [Response.json([]), Response.json([])]
+  const read = createReader(async () => responses.shift(), ms => waits.push(ms))
+  assert.deepEqual(await read('race_control?session_key=1', { allowEmpty: true }), [])
+  await assert.rejects(read('laps'), /empty or invalid/)
+})
+
+const control = (date, message, lap, extra = {}) => ({
+  date, message, lap_number: lap, category: extra.category ?? 'SafetyCar', scope: extra.scope ?? 'Track', ...extra
+})
+
+test('builds neutralization periods from the 2024 SafetyCar dictionary', () => {
+  assert.deepEqual(periodsFromControl([
+    control('2024-01-01T00:00:02Z', 'VIRTUAL SAFETY CAR DEPLOYED', 2),
+    control('2024-01-01T00:00:03Z', 'VIRTUAL SAFETY CAR ENDING', 3),
+    control('2024-01-01T00:00:04Z', 'TRACK CLEAR', 3, { category: 'Flag' })
+  ], 10), [{ kind: 'vsc', from: 2, to: 3 }])
+
+  assert.deepEqual(periodsFromControl([
+    control('2024-01-01T00:00:01Z', 'SAFETY CAR DEPLOYED', 12),
+    control('2024-01-01T00:00:02Z', 'SAFETY CAR THROUGH THE PIT LANE', 13),
+    control('2024-01-01T00:00:03Z', 'SAFETY CAR IN THIS LAP', 15),
+    control('2024-01-01T00:00:04Z', 'TRACK CLEAR', 15, { category: 'Flag' })
+  ], 50), [{ kind: 'sc', from: 12, to: 15 }])
+
+  assert.deepEqual(periodsFromControl([
+    control('2024-01-01T00:00:01Z', 'VIRTUAL SAFETY CAR DEPLOYED', 22),
+    control('2024-01-01T00:00:02Z', 'SAFETY CAR DEPLOYED', 23),
+    control('2024-01-01T00:00:03Z', 'SAFETY CAR IN THIS LAP', 26)
+  ], 56), [
+    { kind: 'vsc', from: 22, to: 22 },
+    { kind: 'sc', from: 23, to: 26 }
+  ])
+
+  assert.deepEqual(periodsFromControl([
+    control('2024-01-01T00:00:01Z', 'VIRTUAL SAFETY CAR DEPLOYED', 40),
+    control('2024-01-01T00:00:02Z', 'SAFETY CAR DEPLOYED', 40),
+    control('2024-01-01T00:00:03Z', 'SAFETY CAR IN THIS LAP', 42)
+  ], 57), [
+    { kind: 'vsc', from: 40, to: 40 },
+    { kind: 'sc', from: 40, to: 42 }
+  ])
+
+  assert.deepEqual(periodsFromControl([
+    control('2024-01-01T00:00:01Z', 'VIRTUAL SAFETY CAR DEPLOYED', 58),
+    control('2024-01-01T00:00:02Z', 'CHEQUERED FLAG', 58, { category: 'Flag' })
+  ], 58), [{ kind: 'vsc', from: 58, to: 58 }])
+
+  assert.deepEqual(periodsFromControl([
+    control('2024-01-01T00:00:01Z', 'SAFETY CAR DEPLOYED', 30),
+    control('2024-01-01T00:00:02Z', 'RED FLAG', 32, { category: 'Flag', scope: 'Track' }),
+    control('2024-01-01T00:00:03Z', 'SESSION ABORTED', 32, { category: 'SessionStatus' })
+  ], 71), [{ kind: 'sc', from: 30, to: 32 }])
+
+  assert.deepEqual(periodsFromControl([
+    control('2024-01-01T00:00:01Z', 'GREEN LIGHT', 1, { category: 'Flag' })
+  ], 53), [])
+})
+
+test('rejects SafetyCar messages without a lap or outside the known dictionary', () => {
+  assert.throws(() => periodsFromControl([
+    control('2024-01-01T00:00:01Z', 'SAFETY CAR DEPLOYED', null)
+  ], 10), /lap_number/)
+  assert.throws(() => periodsFromControl([
+    control('2024-01-01T00:00:01Z', 'SAFETY CAR STANDING BY', 4)
+  ], 10), /unknown SafetyCar/)
 })
