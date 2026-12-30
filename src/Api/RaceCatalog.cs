@@ -27,6 +27,8 @@ internal sealed class RaceCatalog
                 || race.Source is not ("openf1" or "synthetic") || !races.TryAdd(race.Id, race))
                 throw new InvalidDataException($"Invalid or duplicate race: {race?.Id}.");
 
+            ValidateNeutralizations(race);
+
             var numbers = new HashSet<int>();
             foreach (var driver in race.Drivers)
             {
@@ -45,6 +47,28 @@ internal sealed class RaceCatalog
     }
 
     public RaceData? Find(string id) => races.GetValueOrDefault(id);
+
+    private static void ValidateNeutralizations(RaceData race)
+    {
+        if (race.Neutralizations is null)
+            throw new InvalidDataException($"Missing neutralizations in {race.Id}.");
+
+        Neutralization? previous = null;
+        foreach (var period in race.Neutralizations)
+        {
+            if (period is null || period.Kind is not ("sc" or "vsc")
+                || period.From < 1 || period.From > period.To || period.To > race.TotalLaps)
+                throw new InvalidDataException($"Invalid neutralization in {race.Id}.");
+
+            if (previous is not null
+                && (period.From < previous.From
+                    || period.From < previous.To
+                    || (period.Kind == previous.Kind && period.From <= previous.To)))
+                throw new InvalidDataException($"Overlapping or unsorted neutralization in {race.Id}.");
+
+            previous = period;
+        }
+    }
 
     private static void ValidateTiming(RaceData race, DriverData driver)
     {

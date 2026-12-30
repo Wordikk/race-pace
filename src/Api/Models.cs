@@ -5,7 +5,8 @@ public record Driver(int Number, string Code, string Name, string Team, string C
 public record Stint(int From, int To, string? Compound);
 public record Pit(int Lap, int? LaneMs, int? StopMs);
 public record LapTime(int Lap, int? TimeMs);
-public record ComparedLap(int Lap, int? TimeMs, bool Included);
+public record Neutralization(string Kind, int From, int To);
+public record ComparedLap(int Lap, int? TimeMs, bool Included, string? Neutralized);
 
 public record Series(
     int Number, string Code, string Name, string Team, string Color, string FinishStatus,
@@ -27,7 +28,8 @@ public record Example(Race[] Races, Driver[] Drivers, Comparison Comparison, Cla
 internal record RaceFile(int Version, RaceData[] Races);
 
 internal record RaceData(
-    string Id, string Name, int Year, int TotalLaps, string Source, DriverData[] Drivers)
+    string Id, string Name, int Year, int TotalLaps, string Source,
+    Neutralization[] Neutralizations, DriverData[] Drivers)
 {
     public Race Summary => new(Id, Name, Year, TotalLaps, Source);
 }

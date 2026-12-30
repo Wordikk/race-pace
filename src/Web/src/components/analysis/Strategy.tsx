@@ -1,6 +1,7 @@
 import { seconds, type Series } from '../../data'
 import { Compound } from '../tyres/Compound'
 import { lapPosition, type Cursor } from './cursor'
+import { NeutralizationBands } from './NeutralizationBands'
 import { Scrubber } from './Scrubber'
 import { tyreColors } from '../tyres/tyres'
 
@@ -31,50 +32,53 @@ export const Strategy = ({ value, lap, select }: Cursor) => {
           <span>◆ Pit entry</span>
         </div>
       </div>
-      <div className="relative mt-5 mr-2 ml-16 grid gap-3">
-        {drivers.map((driver) => (
-          <div key={driver.number} className="relative h-8 rounded bg-ink">
-            <span className="absolute top-1 -left-16 text-sm font-bold">{driver.code}</span>
-            {visible(driver).map((stint) => {
-              const start = Math.max(stint.from, from)
-              const length = Math.min(stint.to, to) - start + 1
-              const name = stint.compound || 'Unknown'
-              return (
-                <div
-                  key={start}
-                  className="absolute grid h-full place-items-center overflow-hidden rounded-sm border-x border-panel text-xs font-bold text-ink"
-                  style={{
-                    background: tyreColors[name] ?? '#99a1af',
-                    left: `${(start - from) * width}%`,
-                    width: `${length * width}%`
-                  }}
-                >
-                  {length * width >= 8 && (
-                    <span>
-                      {name === 'Unknown' ? '?' : name[0]}
-                      {length * width > 16 && (
-                        <span className="hidden sm:inline">
-                          {' '}
-                          · {length} {length === 1 ? 'lap' : 'laps'}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </div>
-              )
-            })}
-            {driver.pits
-              .filter((pit) => pit.lap >= from && pit.lap <= to)
-              .map((pit) => (
-                <span
-                  key={pit.lap}
-                  className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white bg-ink"
-                  style={{ left: `${lapPosition(pit.lap, value)}%` }}
-                />
-              ))}
-          </div>
-        ))}
-        <Scrubber value={value} lap={lap} select={select} label="Tyre strategy cursor" />
+      <div className="relative mt-5 mr-2 ml-16">
+        <NeutralizationBands value={value} />
+        <div className="relative grid gap-3">
+          {drivers.map((driver) => (
+            <div key={driver.number} className="relative h-8 rounded bg-ink">
+              <span className="absolute top-1 -left-16 text-sm font-bold">{driver.code}</span>
+              {visible(driver).map((stint) => {
+                const start = Math.max(stint.from, from)
+                const length = Math.min(stint.to, to) - start + 1
+                const name = stint.compound || 'Unknown'
+                return (
+                  <div
+                    key={start}
+                    className="absolute grid h-full place-items-center overflow-hidden rounded-sm border-x border-panel text-xs font-bold text-ink"
+                    style={{
+                      background: tyreColors[name] ?? '#99a1af',
+                      left: `${(start - from) * width}%`,
+                      width: `${length * width}%`
+                    }}
+                  >
+                    {length * width >= 8 && (
+                      <span>
+                        {name === 'Unknown' ? '?' : name[0]}
+                        {length * width > 16 && (
+                          <span className="hidden sm:inline">
+                            {' '}
+                            · {length} {length === 1 ? 'lap' : 'laps'}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                )
+              })}
+              {driver.pits
+                .filter((pit) => pit.lap >= from && pit.lap <= to)
+                .map((pit) => (
+                  <span
+                    key={pit.lap}
+                    className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white bg-ink"
+                    style={{ left: `${lapPosition(pit.lap, value)}%` }}
+                  />
+                ))}
+            </div>
+          ))}
+          <Scrubber value={value} lap={lap} select={select} label="Tyre strategy cursor" />
+        </div>
       </div>
       <div className="mt-5 grid gap-3 text-xs sm:grid-cols-2">
         {drivers.map((driver) => {

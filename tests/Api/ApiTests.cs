@@ -39,8 +39,10 @@ public class ApiTests(TestServer server) : IClassFixture<TestServer>
         Assert.Equal("finished", drivers[0]!["finishStatus"]!.GetValue<string>());
         Assert.Equal("dnf", comparison["driverB"]!["finishStatus"]!.GetValue<string>());
         Assert.True(comparison["filtered"]!.GetValue<bool>());
-        Assert.Equal(4, comparison["sampleSize"]!.GetValue<int>());
-        Assert.Equal(-999.5, comparison["deltaMs"]!.GetValue<double>());
+        Assert.Equal(3, comparison["sampleSize"]!.GetValue<int>());
+        Assert.Equal(-2000, comparison["deltaMs"]!.GetValue<double>());
+        Assert.Equal("vsc", comparison["driverA"]!["laps"]![7]!["neutralized"]!.GetValue<string>());
+        Assert.Null(comparison["driverA"]!["laps"]![1]!["neutralized"]);
     }
 
     [Fact]
@@ -54,6 +56,7 @@ public class ApiTests(TestServer server) : IClassFixture<TestServer>
         var lap = Assert.Single(a.GetProperty("laps").EnumerateArray());
         Assert.Equal(5, lap.GetProperty("lap").GetInt32());
         Assert.True(lap.GetProperty("included").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, lap.GetProperty("neutralized").ValueKind);
         Assert.Equal(2, a.GetProperty("stints").GetArrayLength());
         var pit = a.GetProperty("pits")[0];
         Assert.Equal(23000, pit.GetProperty("laneMs").GetInt32());
@@ -109,7 +112,24 @@ public class ApiTests(TestServer server) : IClassFixture<TestServer>
         using var client = server.CreateClient();
         Assert.Equal("Healthy", await client.GetStringAsync("/health"));
         var schema = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
-        Assert.NotNull(schema["paths"]!["/api/races/{id}/compare"]!["get"]);
+        var compare = schema["paths"]!["/api/races/{id}/compare"]!["get"]!;
+        Assert.NotNull(compare);
+        Assert.Contains("safety-car", compare["description"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("virtual-safety-car", compare["description"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ItalyExampleKeepsTheControlSampleAndDelta()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "RacePace.slnx")))
+            root = root.Parent;
+        Assert.NotNull(root);
+        using var stream = File.OpenRead(Path.Combine(root.FullName, "data", "races.json"));
+        var example = RaceEndpoints.CreateExample(new RaceCatalog(stream));
+        Assert.Equal(46, example.Comparison.SampleSize);
+        Assert.Equal(-2.5, example.Comparison.DeltaMs);
+        Assert.All(example.Comparison.DriverA.Laps, lap => Assert.Null(lap.Neutralized));
     }
 
     [Theory]

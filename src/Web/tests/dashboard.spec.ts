@@ -18,10 +18,11 @@ const comparison = (race: Race, params: URLSearchParams): Comparison => {
   const series = (number: number): Series => {
     const laps = Array.from({ length: to - from + 1 }, (_, i) => {
       const lap = from + i
-      const included = lap !== 12 && (!filtered || ![1, 20, 21].includes(lap))
+      const neutralized = race.id === 'britain-2024' && (lap === 30 || lap === 31) ? ('vsc' as const) : null
+      const included = lap !== 12 && (!filtered || (![1, 20, 21].includes(lap) && !neutralized))
       const timeMs =
         lap === 12 && number === 16 ? null : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
-      return { lap, included, timeMs }
+      return { lap, included, timeMs, neutralized }
     })
     const times = laps
       .flatMap((item) => (item.included && item.timeMs !== null ? [item.timeMs] : []))
@@ -151,6 +152,26 @@ test('syncs keyboard cursor, pit markers and accessible table', async ({ page })
   await page.getByRole('button', { name: 'Lap 12', exact: true }).press('Enter')
   await expect(chart).toHaveValue('12')
   await expect(page.getByRole('row', { name: /Lap 12/ })).toContainText('Excluded')
+  await expect(page.locator('[data-neutralization]')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('marks virtual safety car laps with a band, table text and hollow markers', async ({ page }) => {
+  await mock(page)
+  await choose(page, 'Race', 'British Grand Prix 2024')
+  await expect(page.locator('[data-neutralization="vsc"]').first()).toBeVisible()
+  await expect(page.getByText('VSC').first()).toBeVisible()
+  await expect(page.locator('[data-marker="hollow"]').first()).toBeVisible()
+  await page.getByText('Lap data', { exact: true }).click()
+  await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Excluded · VSC')
+  await page.getByRole('button', { name: 'Lap 30', exact: true }).click()
+  await expect(page.locator('span.min-w-28')).toHaveText('Excluded · VSC')
+  await page.getByText('Clean laps', { exact: true }).click()
+  await expect(page.locator('[data-marker="hollow"]')).toHaveCount(0)
+  await page.getByText('Lap data', { exact: true }).click()
+  await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Included · VSC')
+  await page.getByRole('button', { name: 'Lap 30', exact: true }).click()
+  await expect(page.locator('span.min-w-28')).toHaveText('VSC')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 

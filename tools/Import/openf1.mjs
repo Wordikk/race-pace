@@ -2,10 +2,18 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { events, roster } from './events.mjs'
 
+const SAFETY_MESSAGES = new Set([
+  'SAFETY CAR DEPLOYED',
+  'SAFETY CAR IN THIS LAP',
+  'SAFETY CAR THROUGH THE PIT LANE',
+  'VIRTUAL SAFETY CAR DEPLOYED',
+  'VIRTUAL SAFETY CAR ENDING'
+])
+
 // All calls in a run are sequential, including retries.
 export const createReader = (request = fetch, wait = delay) => {
   let nextDelay = 0
-  return async path => {
+  return async (path, { allowEmpty = false } = {}) => {
     for (let attempt = 0; ; attempt++) {
       if (nextDelay) await wait(nextDelay)
       nextDelay = 2100
@@ -14,7 +22,7 @@ export const createReader = (request = fetch, wait = delay) => {
       })
       if (response.ok) {
         const rows = await response.json()
-        assert(Array.isArray(rows) && rows.length, `${path}: empty or invalid response`)
+        assert(Array.isArray(rows) && (allowEmpty || rows.length), `${path}: empty or invalid response`)
         return rows
       }
       if (attempt >= 3 || (response.status !== 429 && response.status < 500)) {
@@ -41,9 +49,63 @@ const unique = (rows, field, label) => {
   return rows.sort((a, b) => a[field] - b[field])
 }
 
+const lapOf = (row, fallback) => (Number.isInteger(row.lap_number) && row.lap_number > 0 ? row.lap_number : fallback)
+
+export const periodsFromControl = (rows, totalLaps, label = 'race') => {
+  const messages = [...rows].sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
+  let open = null
+  const periods = []
+  const close = lap => {
+    if (!open) return
+    assert(Number.isInteger(lap) && lap >= open.from, `${label}: neutralization closed before it started`)
+    const to = Math.min(lap, totalLaps)
+    assert(open.from >= 1 && open.from <= to && to <= totalLaps, `${label}: neutralization outside 1..${totalLaps}`)
+    periods.push({ kind: open.kind, from: open.from, to })
+    open = null
+  }
+
+  for (const row of messages) {
+    const message = row.message
+    if (row.category === 'SafetyCar') {
+      assert(SAFETY_MESSAGES.has(message), `${label}: unknown SafetyCar message ${message}`)
+      assert(Number.isInteger(row.lap_number) && row.lap_number > 0, `${label}: SafetyCar message missing lap_number`)
+    }
+
+    if (message === 'VIRTUAL SAFETY CAR DEPLOYED') {
+      if (open?.kind === 'sc') close(row.lap_number - 1 >= open.from ? row.lap_number - 1 : row.lap_number)
+      if (open?.kind !== 'vsc') open = { kind: 'vsc', from: row.lap_number }
+    } else if (message === 'VIRTUAL SAFETY CAR ENDING') {
+      if (open?.kind === 'vsc') close(row.lap_number)
+    } else if (message === 'SAFETY CAR DEPLOYED') {
+      if (open?.kind === 'vsc') {
+        close(row.lap_number > open.from ? row.lap_number - 1 : row.lap_number)
+      }
+      if (open?.kind !== 'sc') open = { kind: 'sc', from: row.lap_number }
+    } else if (message === 'SAFETY CAR THROUGH THE PIT LANE') {
+      if (!open) open = { kind: 'sc', from: row.lap_number }
+    } else if (message === 'SAFETY CAR IN THIS LAP') {
+      if (open?.kind === 'sc') close(row.lap_number)
+    } else if ((message === 'RED FLAG' && row.scope === 'Track') || message === 'SESSION ABORTED') {
+      close(lapOf(row, totalLaps))
+    } else if (message === 'CHEQUERED FLAG' || message === 'SESSION FINISHED') {
+      close(lapOf(row, totalLaps))
+    }
+  }
+  if (open) close(totalLaps)
+
+  const merged = []
+  for (const period of periods) {
+    const last = merged.at(-1)
+    if (last && last.kind === period.kind && period.from <= last.to + 1) last.to = Math.max(last.to, period.to)
+    else merged.push({ ...period })
+  }
+  return merged
+}
+
 export const normalize = ({ key, ...race }, tables) => {
   const participants = roster(race)
   for (const [table, rows] of Object.entries(tables)) {
+    if (table === 'race_control') continue
     for (const row of rows) {
       assert(row.session_key === key, `${table}: unexpected session`)
       assert(participants.some(d => d.number === row.driver_number), `${table}: unknown driver ${row.driver_number}`)
@@ -103,7 +165,16 @@ export const normalize = ({ key, ...race }, tables) => {
     }
   })
   assert(drivers.some(d => d.laps.length === race.totalLaps), `${race.id}: incomplete race`)
-  return { ...race, source: 'openf1', drivers }
+  const raceControl = tables.race_control ?? []
+  for (const row of raceControl) {
+    assert(row.session_key === key, `race_control: unexpected session`)
+  }
+  return {
+    ...race,
+    source: 'openf1',
+    drivers,
+    neutralizations: periodsFromControl(raceControl, race.totalLaps, race.id)
+  }
 }
 
 export const historical = async (read = createReader()) => {
@@ -117,6 +188,7 @@ export const historical = async (read = createReader()) => {
     for (const table of ['drivers', 'laps', 'stints', 'pit', 'session_result']) {
       tables[table] = await read(`${table}?session_key=${event.key}`)
     }
+    tables.race_control = await read(`race_control?session_key=${event.key}`, { allowEmpty: true })
     races.push(normalize(event, tables))
   }
   return { version: 2, races }

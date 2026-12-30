@@ -45,7 +45,8 @@ const simulate = (event, driver, index) => {
       const pitLoss = lap === to && to < distance ? 4600 : lap === from ? (lap === 1 ? 5800 : 15600) : 0
       const weather = compound === 'INTERMEDIATE' ? 12100 : 0
       const base = pace + index * 93 - lap * 57 + offset * 78
-      const timeMs = base + weather + pitLoss + seed % 851 - 425
+      const vsc = event.id === 'australia-2025' && (lap === 30 || lap === 31) ? 12000 + seed % 6001 : 0
+      const timeMs = base + weather + pitLoss + seed % 851 - 425 + vsc
       return { lap, timeMs: event.year === 2024 && number === 24 && lap === 7 ? null : timeMs }
     })
   )
@@ -57,6 +58,7 @@ export const synthetic = () => ({
   races: catalog.map(({ key, seed, ...race }) => ({
     ...race,
     source: 'synthetic',
+    neutralizations: race.id === 'australia-2025' ? [{ kind: 'vsc', from: 30, to: 31 }] : [],
     drivers: roster(race).map((driver, index) => simulate({ ...race, key, seed }, driver, index))
   }))
 })

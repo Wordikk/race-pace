@@ -19,7 +19,8 @@ for (const race of data.races) {
     missingTimes: laps.filter(l => l.timeMs === null).length,
     missingCompounds: stints.filter(s => s.compound === null).length,
     missingLane: pits.filter(p => p.laneMs === null).length,
-    missingStop: pits.filter(p => p.stopMs === null).length
+    missingStop: pits.filter(p => p.stopMs === null).length,
+    neutralizations: race.neutralizations
   })
 }
 const dir = new URL(real ? '../../data/local/' : '../../data/', import.meta.url)

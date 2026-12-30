@@ -1,5 +1,5 @@
 import { Table2 } from 'lucide-react'
-import { time } from '../../data'
+import { sampleLabel, time } from '../../data'
 import { Compound } from '../tyres/Compound'
 import type { Cursor } from './cursor'
 import { compoundAt } from '../tyres/tyres'
@@ -12,7 +12,10 @@ export const LapTable = ({ value, lap, select }: Cursor) => (
     </summary>
     <div tabIndex={0} role="region" aria-label="Lap times" className="max-h-96 overflow-auto rounded-b-xl">
       <table className="w-full text-left text-sm whitespace-nowrap">
-        <caption className="sr-only">Recorded lap times, tyre compounds and inclusion in median pace</caption>
+        <caption className="sr-only">
+          Recorded lap times, tyre compounds, inclusion in median pace and safety-car or virtual-safety-car
+          marking
+        </caption>
         <thead className="sticky top-0 bg-ink text-muted">
           <tr>
             {['Lap', value.driverA.code, value.driverB.code, 'Sample'].map((name) => (
@@ -42,7 +45,7 @@ export const LapTable = ({ value, lap, select }: Cursor) => (
                   </td>
                 )
               })}
-              <td className="px-5">{item.included ? 'Included' : 'Excluded'}</td>
+              <td className="px-5">{sampleLabel(item.included, item.neutralized)}</td>
             </tr>
           ))}
         </tbody>
