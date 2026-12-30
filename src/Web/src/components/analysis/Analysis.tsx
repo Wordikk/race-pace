@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { time, type Comparison } from '../../data'
+import { neutralizationLabel, time, type Comparison } from '../../data'
 import { Compound } from '../tyres/Compound'
 import { LapTable } from './LapTable'
 import { Plot } from './Plot'
@@ -33,7 +33,14 @@ export const Analysis = ({ value }: { value: Comparison }) => {
             <ChevronRight size={16} />
           </button>
         </div>
-        <span className="w-14 text-xs text-muted">{!driverA.laps[lap - from].included && 'Excluded'}</span>
+        <span className="min-w-28 text-xs text-muted">
+          {[
+            !driverA.laps[lap - from].included && 'Excluded',
+            neutralizationLabel(driverA.laps[lap - from].neutralized)
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
         <div className="flex w-full flex-wrap gap-4 md:w-auto md:gap-6" aria-live="polite">
           {[driverA, driverB].map((driver, index) => {
             const compound = compoundAt(driver, lap)
@@ -56,8 +63,9 @@ export const Analysis = ({ value }: { value: Comparison }) => {
       <Plot {...cursor} />
       <p className="text-xs leading-5 text-muted" id="method">
         Only laps timed for both drivers count toward the chart and medians. The Clean laps filter also
-        excludes lap 1 and both drivers’ pit entry and exit laps. Delta compares median times, not race
-        position.
+        excludes lap 1, both drivers’ pit entry and exit laps, and safety-car and virtual-safety-car laps.
+        Those neutralized laps stay marked on the chart. Delta compares median times, not race position.
+        Neutralization uses the race-control lap number, not each driver’s lap start.
       </p>
       <Strategy {...cursor} />
       <div className="mt-4">

@@ -47,6 +47,7 @@ const DriverSummary = ({
 export const Summary = ({ value }: { value: Comparison }) => {
   const { driverA, driverB, from, to, sampleSize, deltaMs } = value
   const faster = deltaMs !== null && deltaMs < 0 ? driverA : driverB
+  const neutralized = driverA.laps.filter((lap) => lap.neutralized).length
   return (
     <section
       aria-label="Pace summary"
@@ -73,6 +74,7 @@ export const Summary = ({ value }: { value: Comparison }) => {
         </p>
         <p className="w-full text-xs text-muted md:text-center">
           {sampleSize} of {to - from + 1} laps included
+          {neutralized > 0 && ` · ${neutralized} SC/VSC ${neutralized === 1 ? 'lap' : 'laps'}`}
         </p>
         {value.race.source === 'synthetic' && (
           <p className="w-full text-xs leading-5 text-amber-200 md:text-center">

@@ -14,9 +14,16 @@ export type Driver = {
   team: string
   color: string
 }
+export type Neutralized = 'sc' | 'vsc' | null
+export type ComparedLap = {
+  lap: number
+  timeMs: number | null
+  included: boolean
+  neutralized: Neutralized
+}
 export type Series = Driver & {
   medianMs: number | null
-  laps: { lap: number; timeMs: number | null; included: boolean }[]
+  laps: ComparedLap[]
   stints: { from: number; to: number; compound: string | null }[]
   pits: { lap: number; laneMs: number | null; stopMs: number | null }[]
 }
@@ -201,3 +208,9 @@ export const time = (ms: number | null) =>
     ? '—'
     : `${Math.floor(ms / 60000)}:${ms % 60000 < 10000 ? '0' : ''}${decimalSeconds(ms % 60000)}`
 export const seconds = (ms: number) => `${decimalSeconds(ms)}s`
+export const neutralizationLabel = (kind: Neutralized) => (kind === 'sc' ? 'SC' : kind === 'vsc' ? 'VSC' : null)
+export const sampleLabel = (included: boolean, neutralized: Neutralized) => {
+  const sample = included ? 'Included' : 'Excluded'
+  const mark = neutralizationLabel(neutralized)
+  return mark ? `${sample} · ${mark}` : sample
+}

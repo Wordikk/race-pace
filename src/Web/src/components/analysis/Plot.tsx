@@ -1,5 +1,6 @@
 import { time, type Series } from '../../data'
 import { lapPosition, type Cursor } from './cursor'
+import { NeutralizationBands } from './NeutralizationBands'
 import { Scrubber } from './Scrubber'
 
 export const Plot = ({ value, lap, select }: Cursor) => {
@@ -7,19 +8,29 @@ export const Plot = ({ value, lap, select }: Cursor) => {
   const times = drivers.flatMap((driver) =>
     driver.laps.flatMap((item) => (item.included && item.timeMs !== null ? [item.timeMs] : []))
   )
-  const step = Math.ceil(Math.max(400, Math.max(...times) - Math.min(...times)) / 400) * 100
-  const top = Math.floor(Math.min(...times) / 100) * 100 - step / 2
+  const step = times.length
+    ? Math.ceil(Math.max(400, Math.max(...times) - Math.min(...times)) / 400) * 100
+    : 400
+  const top = times.length ? Math.floor(Math.min(...times) / 100) * 100 - step / 2 : 0
   const y = (ms: number) => ((ms - top) / (5 * step)) * 100
+  const clamp = (ms: number) => Math.min(100, Math.max(0, y(ms)))
   const points = (series: Series) =>
     series.laps.flatMap((item) =>
       item.included && item.timeMs !== null
         ? [{ lap: item.lap, x: lapPosition(item.lap, value), y: y(item.timeMs) }]
         : []
     )
+  const hollow = (series: Series) =>
+    series.laps.flatMap((item) =>
+      item.neutralized && !item.included && item.timeMs !== null
+        ? [{ lap: item.lap, x: lapPosition(item.lap, value), y: clamp(item.timeMs) }]
+        : []
+    )
   const count = value.to - value.from + 1
   const ticks = Math.min(count, 9)
   return (
     <div className="relative mt-6 mr-2 mb-10 ml-16 h-52 sm:h-64">
+      <NeutralizationBands value={value} />
       {!!times.length &&
         Array.from({ length: 6 }, (_, i) => (
           <div
@@ -47,6 +58,7 @@ export const Plot = ({ value, lap, select }: Cursor) => {
       <span className="label absolute -bottom-6 -left-16">Lap</span>
       {drivers.map((driver, index) => {
         const dots = points(driver)
+        const marks = hollow(driver)
         const path = dots
           .map(
             (point, i) => `${dots[i - 1]?.lap === point.lap - 1 ? 'L' : 'M'}${point.x * 10} ${point.y * 3}`
@@ -72,12 +84,21 @@ export const Plot = ({ value, lap, select }: Cursor) => {
                 className={`absolute -translate-x-1/2 -translate-y-1/2 bg-current ${index ? 'rotate-45' : 'rounded-full'} ${point.lap === lap ? 'size-3 border-2 border-white' : 'size-1.5'}`}
               />
             ))}
+            {marks.map((point) => (
+              <span
+                key={`hollow-${point.lap}`}
+                data-marker="hollow"
+                style={{ left: `${point.x}%`, top: `${point.y}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 border-2 border-current bg-transparent ${index ? 'rotate-45' : 'rounded-full'} ${point.lap === lap ? 'size-3' : 'size-2'}`}
+              />
+            ))}
           </div>
         )
       })}
       {!times.length && (
         <p className="absolute inset-0 grid place-items-center text-center text-sm text-muted">
-          No shared times. Expand the range or turn off Clean laps.
+          No shared times. Expand the range or turn off Clean laps. Clean laps also sets aside safety-car and
+          virtual-safety-car laps.
         </p>
       )}
       <Scrubber value={value} lap={lap} select={select} label="Lap chart cursor" />

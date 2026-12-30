@@ -12,6 +12,7 @@ test('real API replaces the preview and restores a custom comparison', async ({ 
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
   await expect(page.getByText('Simulated timing and tyre strategies, not race results.')).toBeVisible()
   await expect(page.getByText(/Saved example|API unavailable/)).toHaveCount(0)
+  await expect(page.locator('[data-neutralization]')).toHaveCount(0)
   const race = picker(page, 'Race')
   const driver = picker(page, 'Driver A')
   await race.click()
@@ -31,6 +32,33 @@ test('real API replaces the preview and restores a custom comparison', async ({ 
   await expect(page.getByText('9 of 10 laps included')).toBeVisible()
   await expect(page.getByText(/Saved example|API unavailable/)).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(errors).toEqual([])
+})
+
+test('Australia shows the illustrative VSC and Clean laps sets those laps aside', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/?race=australia-2025&driverA=16&driverB=81')
+  await expect(page.getByText('48 of 57 laps included')).toBeVisible()
+  await expect(page.getByText('2 SC/VSC laps')).toBeVisible()
+  await expect(page.locator('[data-neutralization="vsc"]').first()).toBeVisible()
+  await expect(page.locator('[data-marker="hollow"]').first()).toBeVisible()
+  await page.getByText('Lap data', { exact: true }).click()
+  await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Excluded · VSC')
+  await expect(page.getByRole('row', { name: /Lap 31/ })).toContainText('Excluded · VSC')
+  await page.getByText('Clean laps', { exact: true }).click()
+  await expect(page.locator('[data-marker="hollow"]')).toHaveCount(0)
+  await page.getByText('Lap data', { exact: true }).click()
+  await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Included · VSC')
+  await choose(page, 'First lap', '30')
+  await choose(page, 'Last lap', '31')
+  await page.getByText('Clean laps', { exact: true }).click()
+  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText(/Clean laps also sets aside safety-car and virtual-safety-car laps/)).toBeVisible()
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
   expect(errors).toEqual([])
 })
 

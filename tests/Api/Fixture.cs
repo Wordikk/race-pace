@@ -6,8 +6,9 @@ namespace Api.Tests;
 internal static class Fixture
 {
     public const string Data = """
-        {"version":1,"races":[
-          {"id":"italy-2024","name":"Example","year":2024,"totalLaps":12,"source":"synthetic","drivers":[
+        {"version":2,"races":[
+          {"id":"italy-2024","name":"Example","year":2024,"totalLaps":12,"source":"synthetic",
+           "neutralizations":[{"kind":"vsc","from":8,"to":8}],"drivers":[
             {"number":16,"code":"AAA","name":"Alpha","team":"One","color":"#ff0000",
              "laps":[{"lap":1,"timeMs":110000},{"lap":2,"timeMs":90000},{"lap":3,"timeMs":80000},
                      {"lap":4,"timeMs":100000},{"lap":5,"timeMs":100000},{"lap":6,"timeMs":95000},

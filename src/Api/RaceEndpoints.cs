@@ -21,7 +21,7 @@ internal static class RaceEndpoints
             .ProducesProblem(404);
         group.MapGet("/{id}/compare", Compare)
             .WithSummary("Compare medians on common timed laps (filtered by default).")
-            .WithDescription("Filtering excludes lap 1 and both drivers' pit entry and exit laps. Delta is A minus B in milliseconds.")
+            .WithDescription("Filtering excludes lap 1, both drivers' pit entry and exit laps, and safety-car and virtual-safety-car laps. Each lap is marked sc, vsc, or neither. Delta is A minus B in milliseconds.")
             .Produces<Comparison>()
             .ProducesProblem(400)
             .ProducesProblem(404);
@@ -33,7 +33,7 @@ internal static class RaceEndpoints
         var a = race.Drivers.Single(d => d.Number == 16);
         var b = race.Drivers.Single(d => d.Number == 81);
         return new(catalog.Summaries, Drivers(race),
-            PaceCalculator.Compare(race.Summary, a, b, 1, race.TotalLaps, true),
+            PaceCalculator.Compare(race, a, b, 1, race.TotalLaps, true),
             RaceOrder.Build(race));
     }
 
@@ -58,6 +58,6 @@ internal static class RaceEndpoints
         if (a is null || b is null)
             return Results.Problem(statusCode: 400, detail: "Both drivers must belong to this race.");
 
-        return Results.Ok(PaceCalculator.Compare(race.Summary, a, b, from, end, filtered));
+        return Results.Ok(PaceCalculator.Compare(race, a, b, from, end, filtered));
     }
 }
