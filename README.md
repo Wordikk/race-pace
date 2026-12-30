@@ -53,6 +53,8 @@ Show which driver did not finish or was disqualified. A shorter run currently st
 
 Publish historical timings only after the rights are settled. Until then the public demo stays synthetic and the OpenF1 export stays on the local machine. The OpenF1 licence and Formula 1's timing guidelines leave the historical races in a professional portfolio unresolved.
 
+Replay the race in 2D, lap by lap, with a slider or play. Highlight Driver A and Driver B, and show pits, safety-car and virtual-safety-car periods, and finish status. Place each car from cumulative lap times as the gap to the leader or a fraction of a lap, not from GPS, and label that position as estimated. Track outlines could come from the unofficial bacinger/f1-circuits GeoJSON, which is MIT-licensed and needs attribution; the author notes that the initial data came from a Google My Maps map. The public demo stays synthetic. Keep the view in 2D: lap-level data would not show more in 3D.
+
 ## Verification and deployment
 
 Run `node --test tools/Import/import.test.mjs` and `dotnet test RacePace.slnx -c Release` from the root. Regenerate the saved example after changing demo data or calculations with `dotnet run --project src/Api -- --export src/Web/public/demo.json`.
