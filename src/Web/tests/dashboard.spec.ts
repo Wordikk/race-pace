@@ -13,6 +13,7 @@ const drivers = [
   { number: 81, code: 'PIA', name: 'Oscar Piastri', color: '#ff8700', team: 'McLaren', finishStatus: 'finished' as const },
   { number: 4, code: 'NOR', name: 'Lando Norris', color: '#ff8700', team: 'McLaren', finishStatus: 'dnf' as const },
   { number: 1, code: 'VER', name: 'Max Verstappen', color: '#3671c6', team: 'Red Bull', finishStatus: 'finished' as const },
+  { number: 3, code: 'RIC', name: 'Daniel Ricciardo', color: '#6692ff', team: 'RB', finishStatus: 'finished' as const },
   { number: 22, code: 'TSU', name: 'Yuki Tsunoda', color: '#6692ff', team: 'RB', finishStatus: 'dnf' as const },
   { number: 10, code: 'GAS', name: 'Pierre Gasly', color: '#0093cc', team: 'Alpine', finishStatus: 'finished' as const }
 ]
@@ -262,6 +263,36 @@ test('shows a message when a carried driver is absent and keeps numeric links', 
   await page.goto('/?race=belgium-2026&driverA=3&driverB=1')
   await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
   await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+})
+
+test('keeps the present side when the other driver is missing after a race change', async ({ page }) => {
+  await mock(page)
+  await page.goto('/?race=italy-2024&driverA=3&driverB=16')
+  await expect(picker(page, 'Driver A')).toContainText('Daniel Ricciardo')
+  await expect(picker(page, 'Driver B')).toContainText('Charles Leclerc')
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('RIC is not in this race.')).toBeVisible()
+  await expect(picker(page, 'Driver B')).toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver A')).not.toContainText('Charles Leclerc')
+  await expect(page).toHaveURL(/driverB=16/)
+
+  await page.goto('/?race=italy-2024&driverA=16&driverB=3')
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver B')).toContainText('Daniel Ricciardo')
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('RIC is not in this race.')).toBeVisible()
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver B')).not.toContainText('Charles Leclerc')
+  await expect(page).toHaveURL(/driverA=16/)
+
+  await page.goto('/?race=italy-2024&driverA=3&driverB=4')
+  await expect(picker(page, 'Driver A')).toContainText('Daniel Ricciardo')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('RIC is not in this race.')).toBeVisible()
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await expect(page).toHaveURL(/driverB=1/)
 })
 
 test('same pair list fetches only when expanded and isolates a failed race', async ({ page }) => {

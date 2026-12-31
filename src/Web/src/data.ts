@@ -115,15 +115,42 @@ const useResource = <T>(url: string | undefined, attempt: number): { data?: T; f
 const queryFor = (selection: Selection) =>
   new URLSearchParams(Object.entries(selection).map(([key, value]) => [key, String(value)]))
 
-const matchDriver = (drivers: Driver[] | undefined, raw: string | null, preferred: number, exclude?: number) => {
-  const options = drivers?.filter((driver) => driver.number !== exclude)
-  if (!options) return undefined
-  if (raw && numericId(raw)) return options.find((driver) => driver.number === Number(raw))?.number ?? options[0]?.number
-  if (raw) {
-    const code = raw.toUpperCase()
-    return options.find((driver) => driver.code === code)?.number ?? options[0]?.number
+// Resolve a raw query value to a driver that is actually in this race. Missing codes
+// stay unresolved here so the other side can keep its slot.
+const findDriver = (drivers: Driver[] | undefined, raw: string | null, preferred?: number) => {
+  if (!drivers?.length) return undefined
+  if (raw && numericId(raw)) return drivers.find((driver) => driver.number === Number(raw))
+  if (raw) return drivers.find((driver) => driver.code === raw.toUpperCase())
+  if (preferred !== undefined) return drivers.find((driver) => driver.number === preferred)
+  return undefined
+}
+
+const firstOther = (drivers: Driver[] | undefined, exclude?: number) =>
+  drivers?.find((driver) => driver.number !== exclude)
+
+// A present code keeps its slot. Only a missing side falls back to the first driver
+// that is not the kept one, so RIC–LEC → Belgium becomes X–LEC, not LEC–PIA.
+const resolvePair = (
+  drivers: Driver[] | undefined,
+  rawA: string | null,
+  rawB: string | null,
+  preferredA: number,
+  preferredB: number
+) => {
+  let driverA = findDriver(drivers, rawA, rawA ? undefined : preferredA)?.number
+  let driverB = findDriver(drivers, rawB, rawB ? undefined : preferredB)?.number
+  if (driverA !== undefined && driverB !== undefined && driverA !== driverB) return { driverA, driverB }
+  if (driverA !== undefined) {
+    driverB = firstOther(drivers, driverA)?.number
+    return { driverA, driverB }
   }
-  return options.find((driver) => driver.number === preferred)?.number ?? options[0]?.number
+  if (driverB !== undefined) {
+    driverA = firstOther(drivers, driverB)?.number
+    return { driverA, driverB }
+  }
+  driverA = firstOther(drivers)?.number
+  driverB = firstOther(drivers, driverA)?.number
+  return { driverA, driverB }
 }
 
 export const useComparison = () => {
@@ -150,8 +177,13 @@ export const useComparison = () => {
   const demo =
     saved?.comparison.race.id === raceId && saved.comparison.race.source === race?.source ? saved : undefined
   const drivers = roster.data ?? demo?.drivers
-  const driverA = matchDriver(drivers, params.get('driverA'), defaultDrivers.driverA)
-  const driverB = matchDriver(drivers, params.get('driverB'), defaultDrivers.driverB, driverA)
+  const { driverA, driverB } = resolvePair(
+    drivers,
+    params.get('driverA'),
+    params.get('driverB'),
+    defaultDrivers.driverA,
+    defaultDrivers.driverB
+  )
   const lap = (key: string, fallback: number) => {
     const value = Number(params.get(key))
     return Number.isInteger(value) && value > 0 && value <= (race?.totalLaps ?? 0) ? value : fallback
