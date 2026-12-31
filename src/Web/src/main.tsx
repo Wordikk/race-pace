@@ -15,7 +15,8 @@ import { Summary } from './components/summary/Summary'
 
 const App = () => {
   const dashboard = useComparison()
-  const { comparison, classification, selection, race, failed, preview, retry, empty, shareUrl, ready } = dashboard
+  const { comparison, classification, selection, race, failed, preview, retry, empty, shareUrl, ready, gapSource } =
+    dashboard
   const reserve = !comparison && !failed && !empty
   return (
     <>
@@ -112,7 +113,7 @@ const App = () => {
         {race && selection && (
           <section className="panel p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="heading">Lap times</h2>
+              <h2 className="heading">{selection.chart === 'gap' ? 'Gap' : 'Lap times'}</h2>
               <Filters value={{ ...selection, race }} navigate={dashboard.navigate} />
             </div>
             <StableSlot reserve={reserve}>
@@ -120,6 +121,9 @@ const App = () => {
                 <Analysis
                   key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}-${comparison.from}-${comparison.to}-${comparison.filtered}`}
                   value={comparison}
+                  chart={selection.chart}
+                  gapSource={gapSource}
+                  onChart={(chart) => dashboard.navigate({ chart })}
                 />
               )}
             </StableSlot>

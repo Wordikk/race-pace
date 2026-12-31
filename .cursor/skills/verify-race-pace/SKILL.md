@@ -102,6 +102,7 @@ Local drive uses the instance from Launch. Pass `--live` only for read-only prod
 control-race-pace drive italy-default
 control-race-pace drive classification-finish-status
 control-race-pace drive australia-vsc
+control-race-pace drive gap-chart
 control-race-pace drive italy-default --live
 ```
 

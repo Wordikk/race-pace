@@ -201,6 +201,38 @@ test('range, sample, race and share link restore', async ({ page, context }) => 
   await expect(page.getByRole('checkbox')).not.toBeChecked()
 })
 
+const mockTime = (lap: number, number: number) =>
+  lap === 12 && number === 16 ? null : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
+
+test('gap chart uses lap 1, ignores chart on the API, and stops after a missing time', async ({ page }) => {
+  const compareUrls: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/compare?')) compareUrls.push(request.url())
+  })
+  await mock(page)
+  await page.goto('/?from=5&to=10&chart=gap')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  let expected = 0
+  for (let lap = 1; lap <= 5; lap++) expected += mockTime(lap, 16)! - mockTime(lap, 81)!
+  const label = `${expected > 0 ? '+' : expected < 0 ? '-' : ''}${(Math.abs(expected) / 1000).toFixed(3)}s`
+  await expect(page.getByLabel('Gap chart cursor')).toBeVisible()
+  await page.getByLabel('Gap chart cursor').fill('5')
+  await expect(page.getByText(`Gap ${label}`)).toBeVisible()
+  expect(compareUrls.some((url) => url.includes('from=1') && url.includes('to=10') && !url.includes('chart='))).toBe(
+    true
+  )
+  expect(compareUrls.every((url) => !url.includes('chart='))).toBe(true)
+  await page.goto('/?chart=gap')
+  await expect(page.locator('[data-gap-lap="11"]')).toHaveCount(1)
+  await expect(page.locator('[data-gap-lap="12"]')).toHaveCount(0)
+  await expect(page.getByText('The gap stops at lap 12 because a lap time is missing.')).toBeVisible()
+  await page.getByRole('button', { name: 'Lap times', exact: true }).click()
+  await expect(page.getByLabel('Lap chart cursor')).toBeVisible()
+  await expect(page).not.toHaveURL(/chart=gap/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('an unknown race is not reported as an API failure', async ({ page }) => {
   await mock(page)
   await page.goto('/?race=not-a-race')
