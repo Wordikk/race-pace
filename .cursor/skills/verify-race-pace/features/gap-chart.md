@@ -37,3 +37,4 @@ Preconditions:
 - Zhou Guanyu on Italy 2024 has no lap 7 time. The line stops after lap 6.
 - Pierre Gasly on Britain 2024 is DNS. The Gap chart shows that he did not start.
 - Clean laps still changes the median sample. It does not drop pit or VSC laps from the Gap chart.
+- Changing race keeps Gap selected (`chart=gap` stays on the URL) together with the pair and Clean laps. The lap range resets to the full race; a stint-selected range does not survive the race change.

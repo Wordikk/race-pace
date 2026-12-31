@@ -42,7 +42,8 @@ Mapped drive: `control-race-pace drive stint-analysis` (optional `--live`). Desk
 ## Gotchas
 
 - Italy 46 of 53 and −2.5 ms stay frozen. Stint selection changes the comparison sample; that must not change the default control before the click.
-- Stint medians and lap-time change come from a second full-race compare with the same Clean laps flag. Cutting From–To must not rewrite those cells. The drive proves that by comparing UI rows to the full-race API oracle both before and after the cut.
+- On the full race the comparison itself supplies stint medians and lap-time change. A second full-race compare with the same Clean laps flag is requested only after the From–To range is trimmed. Cutting the range must not rewrite those cells. The drive proves that by comparing UI rows to the full-race API oracle both before and after the cut.
+- Changing race keeps `chart=gap` with the pair and Clean laps; the lap range resets to the full race. Stint selection still sets From–To while Gap stays selected.
 - Checking only the share URL is not enough: First lap / Last lap combobox labels can disagree with `from`/`to` in the query.
 - Heading CSS uppercases to `STINT ANALYSIS` in body text; the region accessible name remains `Stint analysis`.
 - Wording is lap-time change / ms/lap. Any “degradation” copy fails this feature.
