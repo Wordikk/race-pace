@@ -222,6 +222,7 @@ export const useComparison = () => {
       : selection && selection.from === 1 && comparison.from === 1
         ? comparison
         : gapLive
+  const ready = Boolean(fresh)
   const failed = Boolean(
     catalog.failed ||
       (known && (roster.failed || result.failed || (result.data && !live) || (needGapPrefix && gapResult.failed)))
@@ -251,6 +252,7 @@ export const useComparison = () => {
     empty,
     failed,
     preview,
+    ready,
     retry: () => setAttempt((value) => value + 1)
   }
 }
@@ -262,6 +264,7 @@ export const time = (ms: number | null) =>
     ? '—'
     : `${Math.floor(ms / 60000)}:${ms % 60000 < 10000 ? '0' : ''}${decimalSeconds(ms % 60000)}`
 export const seconds = (ms: number) => `${decimalSeconds(ms)}s`
+export const sourceLabel = (source: Race['source']) => (source === 'synthetic' ? 'Synthetic data' : 'Data · OpenF1')
 export const neutralizationLabel = (kind: Neutralized) => (kind === 'sc' ? 'SC' : kind === 'vsc' ? 'VSC' : null)
 export const sampleLabel = (included: boolean, neutralized: Neutralized) => {
   const sample = included ? 'Included' : 'Excluded'

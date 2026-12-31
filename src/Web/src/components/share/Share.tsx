@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, Link2 } from 'lucide-react'
+import { HeaderButton } from '../layout/HeaderButton'
 
 export const Share = ({ url }: { url: string }) => {
   const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle')
@@ -18,7 +19,7 @@ export const Share = ({ url }: { url: string }) => {
   }
   return (
     <div className="relative">
-      <button className="action" onClick={handleShare} aria-live="polite">
+      <HeaderButton onClick={handleShare} aria-live="polite">
         {status === 'copied' ? (
           <>
             <Check size={16} />
@@ -30,7 +31,7 @@ export const Share = ({ url }: { url: string }) => {
             Share view
           </>
         )}
-      </button>
+      </HeaderButton>
       {status === 'manual' && (
         <input
           readOnly
