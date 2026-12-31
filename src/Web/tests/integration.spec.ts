@@ -70,6 +70,71 @@ test('Australia shows the illustrative VSC and Clean laps sets those laps aside'
   expect(errors).toEqual([])
 })
 
+test('keeps the pair by code across seasons, reports absence, and restores history', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const otherRaceCalls: string[] = []
+  page.on('request', (request) => {
+    const url = request.url()
+    if (/\/api\/races\/(?!italy-2024)/.test(url) && /\/(drivers|compare)/.test(url)) otherRaceCalls.push(url)
+  })
+  await page.goto('/?race=italy-2024&driverA=1&driverB=4')
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  expect(otherRaceCalls).toEqual([])
+  await choose(page, 'Last lap', '12')
+  await page.getByText('Clean laps', { exact: true }).click()
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(picker(page, 'Race')).toContainText('Belgian Grand Prix')
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await expect(page.getByText(/of 44 laps included/)).toBeVisible()
+  await expect(page).toHaveURL(/race=belgium-2026/)
+  await expect(page).toHaveURL(/driverA=3/)
+  await expect(page).toHaveURL(/driverB=1/)
+  await page.goBack()
+  await expect(picker(page, 'Race')).toContainText('Italian Grand Prix')
+  await expect(page).toHaveURL(/driverA=1/)
+  await expect(page).toHaveURL(/driverB=4/)
+  await page.goForward()
+  await expect(picker(page, 'Race')).toContainText('Belgian Grand Prix')
+  await expect(page).toHaveURL(/driverA=3/)
+
+  await page.goto('/?race=italy-2024&driverA=22&driverB=4')
+  await expect(picker(page, 'Driver A')).toContainText('Yuki Tsunoda')
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('TSU is not in this race.')).toBeVisible()
+
+  await page.goto('/?race=italy-2024&driverA=10&driverB=16')
+  await expect(picker(page, 'Driver A')).toContainText('Pierre Gasly')
+  await choose(page, 'Race', 'British Grand Prix 2024')
+  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('DNS')
+
+  await page.goto('/?race=italy-2024&driverA=1&driverB=4')
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  otherRaceCalls.length = 0
+  await page.getByText('Same pair in other races', { exact: true }).click()
+  const list = page.getByRole('list', { name: 'Same pair in other races' })
+  await expect(list.getByRole('button', { name: /Belgian Grand Prix/ })).toContainText(/faster|Equal pace|No common laps/)
+  await expect(list.getByRole('button', { name: /São Paulo Grand Prix/ })).toContainText(/faster|Equal pace|No common laps/)
+  expect(otherRaceCalls.length).toBeGreaterThan(0)
+  await list.getByRole('button', { name: /Belgian Grand Prix/ }).click()
+  await expect(picker(page, 'Race')).toContainText('Belgian Grand Prix')
+  await expect(page).toHaveURL(/driverA=3/)
+  await expect(page).toHaveURL(/driverB=1/)
+
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  expect(errors).toEqual([])
+})
+
 test('unknown race, same team, missing time and a single lap stay distinct', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))

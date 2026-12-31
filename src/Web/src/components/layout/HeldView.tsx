@@ -26,6 +26,7 @@ export const useHeldDashboard = (dashboard: Dashboard) => {
     ...held.current,
     races: dashboard.races ?? held.current.races,
     selectedRace: dashboard.race ?? held.current.race,
+    missing: dashboard.missing,
     navigate: dashboard.navigate,
     retry: dashboard.retry,
     failed: false,

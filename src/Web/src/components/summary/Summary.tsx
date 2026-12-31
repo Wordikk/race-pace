@@ -1,6 +1,7 @@
 import { Timer } from 'lucide-react'
-import { seconds, time, type Comparison, type Series } from '../../data'
+import { time, type Comparison, type Series } from '../../data'
 import { FinishStatus } from '../classification/FinishStatus'
+import { PaceDelta } from './PaceDelta'
 
 const DriverSummary = ({
   series,
@@ -48,7 +49,6 @@ const DriverSummary = ({
 
 export const Summary = ({ value }: { value: Comparison }) => {
   const { driverA, driverB, from, to, sampleSize, deltaMs } = value
-  const faster = deltaMs !== null && deltaMs < 0 ? driverA : driverB
   const neutralized = driverA.laps.filter((lap) => lap.neutralized).length
   return (
     <section
@@ -62,17 +62,7 @@ export const Summary = ({ value }: { value: Comparison }) => {
           Median delta
         </h2>
         <p className="flex items-baseline gap-2 font-display text-3xl leading-none font-semibold text-lime md:text-4xl">
-          {deltaMs === null ? (
-            'No common laps'
-          ) : deltaMs === 0 ? (
-            'Equal pace'
-          ) : (
-            <>
-              <span className="text-xl">{faster.code}</span>
-              {seconds(Math.abs(deltaMs))}
-              <span className="text-lg">faster</span>
-            </>
-          )}
+          <PaceDelta deltaMs={deltaMs} codeA={driverA.code} codeB={driverB.code} />
         </p>
         <p className="w-full text-xs text-muted md:text-center">
           {sampleSize} of {to - from + 1} laps included
