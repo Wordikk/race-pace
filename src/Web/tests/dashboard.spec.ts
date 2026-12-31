@@ -3,8 +3,8 @@ import type { Classification, Comparison, Race, Series } from '../src/data'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import {
   expectGapKeptAcrossRaceSwitch,
+  expectHeldReturnToDefaultItaly,
   expectStableRaceSwitch,
-  gapRaceSwitches,
   installLayoutShiftProbe,
   raceSwitches,
   waitForRaceReady
@@ -520,10 +520,56 @@ test('race change keeps the Gap chart selected', async ({ page }) => {
     if (!route.request().url().includes('/italy-2024/')) await hold
     await route.fallback()
   })
-  for (const step of gapRaceSwitches) {
+  for (const step of raceSwitches) {
     hold = new Promise<void>((resolve) => {
       releaseHold = resolve
     })
     await expectGapKeptAcrossRaceSwitch(page, step.option, hold, releaseHold)
   }
 })
+
+const returnToItalyCases = [
+  {
+    name: 'selector',
+    go: (page: Page) => choose(page, 'Race', 'Italian Grand Prix 2024')
+  },
+  {
+    name: 'Back',
+    go: async (page: Page) => {
+      await page.goBack()
+    }
+  }
+] as const
+
+for (const path of returnToItalyCases) {
+  test(`returning to Italy LEC–PIA with Clean laps via ${path.name} never shows the saved example`, async ({
+    page
+  }) => {
+    await installLayoutShiftProbe(page)
+    let releaseHold = () => {}
+    let hold = Promise.resolve()
+    await mock(page, { path: '/?race=italy-2024&driverA=16&driverB=81' })
+    await waitForRaceReady(page)
+    await expect(page.getByRole('checkbox')).toBeChecked()
+    await expect(page.getByText(/Saved example/)).toHaveCount(0)
+    await choose(page, 'Race', 'British Grand Prix 2024')
+    await waitForRaceReady(page)
+    await expect(page.getByText(/Saved example/)).toHaveCount(0)
+    const heldLaps = (await page.getByText(/laps included/).first().innerText()).trim()
+    await page.route('**/api/races/**', async (route) => {
+      if (route.request().url().includes('/italy-2024/')) await hold
+      await route.fallback()
+    })
+    hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await expectHeldReturnToDefaultItaly(
+      page,
+      () => path.go(page),
+      hold,
+      releaseHold,
+      heldLaps,
+      '49 of 53 laps included'
+    )
+  })
+}

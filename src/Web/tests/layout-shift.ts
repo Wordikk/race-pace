@@ -9,8 +9,6 @@ export const raceSwitches = [
   { option: 'Australian Grand Prix 2025', id: 'australia-2025' }
 ] as const
 
-export const gapRaceSwitches = raceSwitches.slice(0, 2)
-
 export const installLayoutShiftProbe = async (page: Page) => {
   await page.addInitScript(() => {
     const state = { raw: 0, standard: 0 }
@@ -61,7 +59,13 @@ export const expectStableRaceSwitch = async (
   await resetLayoutShift(page)
   await choose(page, 'Race', option)
   await expect(page.getByRole('region', { name: 'Pace summary' })).toBeVisible()
-  await expect(page.getByText('Loading race data…')).toHaveCount(0)
+  await expect(page.locator('[aria-busy="true"]')).toBeVisible()
+  const loading = page.getByRole('status').filter({ hasText: 'Loading race data…' })
+  await expect(loading).toHaveText('Loading race data…')
+  await expect(loading).toHaveClass(/sr-only/)
+  const loadingBox = await loading.boundingBox()
+  expect(loadingBox?.width ?? 0).toBeLessThan(2)
+  expect(loadingBox?.height ?? 0).toBeLessThan(2)
   const during = await raceBox(page)
   expect(Math.abs(during.y - before.y)).toBeLessThan(1)
   expect(Math.abs(during.x - before.x)).toBeLessThan(1)
@@ -93,4 +97,66 @@ export const expectGapKeptAcrossRaceSwitch = async (
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await expect(page).toHaveURL(/chart=gap/)
   await expect(page.getByText(new RegExp('^Gap [+-]\\d'))).toBeVisible()
+}
+
+export const watchSavedExample = (page: Page) =>
+  page.evaluate(() => {
+    const state = window as Window & { __savedExampleSeen?: boolean }
+    state.__savedExampleSeen = /saved example/i.test(document.body.innerText)
+    const snap = () => {
+      if (/saved example/i.test(document.body.innerText)) state.__savedExampleSeen = true
+    }
+    new MutationObserver(snap).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+
+export const savedExampleSeen = (page: Page) =>
+  page.evaluate(() => Boolean((window as Window & { __savedExampleSeen?: boolean }).__savedExampleSeen))
+
+export const expectHeldReturnToDefaultItaly = async (
+  page: Page,
+  trigger: () => Promise<unknown>,
+  hold: Promise<void>,
+  release: () => void,
+  heldLaps: string,
+  italyLaps: string
+) => {
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const before = await raceBox(page)
+  const scrollBefore = await page.evaluate(() => window.scrollY)
+  await resetLayoutShift(page)
+  await watchSavedExample(page)
+  await trigger()
+  await expect(picker(page, 'Race')).toContainText('Italian Grand Prix')
+  await expect(page.getByText(/Saved example/)).toHaveCount(0)
+  await expect(page.getByText(/Connecting to API/)).toHaveCount(0)
+  expect(await savedExampleSeen(page)).toBe(false)
+  await expect(page.getByText(italyLaps)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeDisabled()
+  await expect(page.getByRole('region', { name: 'Pace summary' })).toBeVisible()
+  await expect(page.locator('[aria-busy="true"]')).toBeVisible()
+  const loading = page.getByRole('status').filter({ hasText: 'Loading race data…' })
+  await expect(loading).toHaveText('Loading race data…')
+  await expect(loading).toHaveClass(/sr-only/)
+  await expect(page.getByText(heldLaps)).toBeVisible()
+  await expect(page.getByRole('checkbox')).toBeChecked()
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver B')).toContainText('Oscar Piastri')
+  const during = await raceBox(page)
+  expect(Math.abs(during.y - before.y)).toBeLessThan(1)
+  expect(Math.abs(during.x - before.x)).toBeLessThan(1)
+  release()
+  await hold
+  await waitForRaceReady(page)
+  await expect(page.getByText(/Saved example/)).toHaveCount(0)
+  expect(await savedExampleSeen(page)).toBe(false)
+  await expect(page.getByText(italyLaps)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await expect(page.getByRole('checkbox')).toBeChecked()
+  const after = await raceBox(page)
+  expect(Math.abs(after.y - before.y)).toBeLessThan(1)
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore)
+  const shift = await readLayoutShift(page)
+  expect(shift.raw).toBeLessThan(0.01)
+  expect(shift.standard).toBeLessThan(0.01)
+  return shift
 }

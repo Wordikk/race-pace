@@ -273,11 +273,13 @@ export const useComparison = () => {
         value.filtered === selection.filtered
     )
   const live = matches(result.data)
-  const preview = Boolean(!live && matches(demo?.comparison))
+  // Keep the last live comparison so a later race switch never falls back to the
+  // saved Italy example while the API is still answering.
+  if (live && result.data) retained.current = result.data
+  const preview = Boolean(!live && !retained.current && matches(demo?.comparison))
   const fresh = live ? result.data : preview ? demo?.comparison : undefined
   // Keep the last live comparison for this race until the next one arrives, so the
   // page height stays put while a classification click loads the new pair.
-  if (live && result.data) retained.current = result.data
   const reusable =
     !fresh &&
     !result.failed &&

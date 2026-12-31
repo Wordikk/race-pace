@@ -9,7 +9,8 @@ const complete = (dashboard: Dashboard) =>
       dashboard.classification &&
       dashboard.selection &&
       dashboard.drivers &&
-      dashboard.race
+      dashboard.race &&
+      !dashboard.preview
   )
 
 export const useHeldDashboard = (dashboard: Dashboard) => {
@@ -39,6 +40,11 @@ export const useHeldDashboard = (dashboard: Dashboard) => {
 
 export const HeldView = ({ stale, children }: { stale: boolean; children: ReactNode }) => (
   <div className={`space-y-4 ${stale ? 'pointer-events-none opacity-60' : ''}`.trim()} aria-busy={stale || undefined}>
+    {stale && (
+      <p role="status" aria-live="polite" className="sr-only">
+        Loading race data…
+      </p>
+    )}
     {children}
   </div>
 )
