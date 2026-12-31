@@ -1,4 +1,5 @@
 import { time, type Comparison, type Series } from '../../data'
+import { ClickableRow } from '../layout/ClickableRow'
 import { Compound } from '../tyres/Compound'
 import {
   formatLapTimeChange,
@@ -48,8 +49,9 @@ const StintRows = ({
           const median = stats ? medianMs(included.map((lap) => lap.timeMs)) : null
           const change = stats ? lapTimeChangeMs(included) : null
           const selected = from === stint.from && to === stint.to
+          const choose = () => onSelect(stint.from, stint.to)
           return (
-            <tr key={stint.from} className={`border-t border-edge ${selected ? 'bg-lime/10' : ''}`}>
+            <ClickableRow key={stint.from} selected={selected} onActivate={choose}>
               <td className="px-2 py-2 sm:px-3">
                 <Compound
                   name={name}
@@ -61,14 +63,17 @@ const StintRows = ({
                 <button
                   className="text-lime underline"
                   aria-pressed={selected}
-                  onClick={() => onSelect(stint.from, stint.to)}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    choose()
+                  }}
                 >
                   {lapRangeLabel(stint.from, stint.to)} {driver.code}
                 </button>
               </td>
               <td className="px-2 py-2 sm:px-3">{stats ? time(median) : '—'}</td>
               <td className="px-2 py-2 sm:px-3">{change === null ? '—' : formatLapTimeChange(change)}</td>
-            </tr>
+            </ClickableRow>
           )
         })}
       </tbody>
@@ -93,6 +98,10 @@ export const StintTable = ({
     if (fullRace.driverB.number === driver.number) return fullRace.driverB
     return undefined
   }
+  const choose = (from: number, to: number) => {
+    if (value.from === from && value.to === to) onSelect(1, value.race.totalLaps)
+    else onSelect(from, to)
+  }
   return (
     <section className="mt-5" aria-label="Stint analysis">
       <h2 className="heading">Stint analysis</h2>
@@ -100,7 +109,7 @@ export const StintTable = ({
         Each stint lists the compound, lap range, median of included laps and the linear lap-time change in
         milliseconds per lap when at least three included laps remain. Those figures use the full race with the
         current Clean laps setting, so they stay the same when the From–To range is cut. Choose a stint to set
-        that range.
+        that range. Choose the selected stint again to restore the full race.
       </p>
       {failed && (
         <p role="status" className="mt-2 text-xs text-muted">
@@ -116,7 +125,7 @@ export const StintTable = ({
               stats={statsFor(driver)}
               from={value.from}
               to={value.to}
-              onSelect={onSelect}
+              onSelect={choose}
             />
           </div>
         ))}

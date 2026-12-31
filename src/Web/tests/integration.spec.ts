@@ -6,6 +6,8 @@ import {
   expectStableRaceSwitch,
   installLayoutShiftProbe,
   raceSwitches,
+  readLayoutShift,
+  resetLayoutShift,
   waitForRaceReady
 } from './layout-shift'
 import { choose, picker } from './picker'
@@ -74,6 +76,66 @@ test('Australia shows the illustrative VSC and Clean laps sets those laps aside'
     await page.setViewportSize({ width, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+  expect(errors).toEqual([])
+})
+
+test('stint row click outside the lap link selects and a second click restores the full race', async ({
+  page
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await installLayoutShiftProbe(page)
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81&chart=gap&filtered=false')
+  await expect(page.getByText(/of 53 laps included/)).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  const table = page.getByRole('region', { name: 'Stint analysis' })
+  const row = table.getByRole('row', { name: /Laps 1–16 PIA/ })
+  await expect(row).toBeVisible()
+  await row.scrollIntoViewIfNeeded()
+  await expect(row).toHaveCSS('cursor', 'pointer')
+  await resetLayoutShift(page)
+  await row.locator('td').nth(2).click()
+  await expect(page).toHaveURL(/from=1&to=16/)
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(page).toHaveURL(/driverA=16/)
+  await expect(page).toHaveURL(/driverB=81/)
+  await expect(page).toHaveURL(/filtered=false/)
+  await expect(picker(page, 'First lap')).toContainText('1')
+  await expect(picker(page, 'Last lap')).toContainText('16')
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(row).toHaveAttribute('aria-pressed', 'true')
+  const selectShift = await readLayoutShift(page)
+  expect(selectShift.raw).toBeLessThan(0.01)
+  expect(selectShift.standard).toBeLessThan(0.01)
+  await resetLayoutShift(page)
+  await row.locator('td').nth(3).click()
+  await expect(page).toHaveURL(/from=1&to=53/)
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(page).toHaveURL(/filtered=false/)
+  await expect(picker(page, 'First lap')).toContainText('1')
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(row).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByText(/of 53 laps included/)).toBeVisible()
+  const restoreShift = await readLayoutShift(page)
+  expect(restoreShift.raw).toBeLessThan(0.01)
+  expect(restoreShift.standard).toBeLessThan(0.01)
+  await page.goBack()
+  await expect(page).toHaveURL(/from=1&to=16/)
+  await expect(picker(page, 'Last lap')).toContainText('16')
+  await page.goForward()
+  await expect(page).toHaveURL(/from=1&to=53/)
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await row.focus()
+  await row.press('Enter')
+  await expect(page).toHaveURL(/from=1&to=16/)
+  await row.press(' ')
+  await expect(page).toHaveURL(/from=1&to=53/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(errors).toEqual([])
 })
 

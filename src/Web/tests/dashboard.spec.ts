@@ -7,6 +7,8 @@ import {
   expectStableRaceSwitch,
   installLayoutShiftProbe,
   raceSwitches,
+  readLayoutShift,
+  resetLayoutShift,
   waitForRaceReady
 } from './layout-shift'
 import { choose, picker } from './picker'
@@ -264,6 +266,67 @@ test('range, sample, race and share link restore', async ({ page, context }) => 
   await expect(picker(page, 'Driver A')).toContainText('Lando Norris')
   await expect(page.getByText('29 of 29 laps included')).toBeVisible()
   await expect(page.getByRole('checkbox')).not.toBeChecked()
+})
+
+test('stint row click outside the lap link selects and a second click restores the full race', async ({
+  page
+}) => {
+  await installLayoutShiftProbe(page)
+  await mock(page)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await page.getByText('Clean laps', { exact: true }).click()
+  await choose(page, 'Driver A', 'VER · Max Verstappen · Red Bull')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  const table = page.getByRole('region', { name: 'Stint analysis' })
+  const row = table.getByRole('row', { name: /Laps 1–20 VER/ })
+  await expect(row).toBeVisible()
+  await row.scrollIntoViewIfNeeded()
+  await expect(row).toHaveCSS('cursor', 'pointer')
+  await resetLayoutShift(page)
+  await row.locator('td').nth(2).click()
+  await expect(page).toHaveURL(/from=1&to=20/)
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(page).toHaveURL(/driverA=1/)
+  await expect(page).toHaveURL(/filtered=false/)
+  await expect(picker(page, 'First lap')).toContainText('1')
+  await expect(picker(page, 'Last lap')).toContainText('20')
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(row).toHaveAttribute('aria-pressed', 'true')
+  await expect(table.getByRole('button', { name: 'Laps 1–20 VER' })).toHaveAttribute('aria-pressed', 'true')
+  const selectShift = await readLayoutShift(page)
+  expect(selectShift.raw).toBeLessThan(0.01)
+  expect(selectShift.standard).toBeLessThan(0.01)
+  await resetLayoutShift(page)
+  await row.locator('td').nth(0).click()
+  await expect(page).toHaveURL(/from=1&to=53/)
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(page).toHaveURL(/driverA=1/)
+  await expect(page).toHaveURL(/filtered=false/)
+  await expect(picker(page, 'First lap')).toContainText('1')
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(row).toHaveAttribute('aria-pressed', 'false')
+  const restoreShift = await readLayoutShift(page)
+  expect(restoreShift.raw).toBeLessThan(0.01)
+  expect(restoreShift.standard).toBeLessThan(0.01)
+  await page.goBack()
+  await expect(page).toHaveURL(/from=1&to=20/)
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(picker(page, 'Last lap')).toContainText('20')
+  await page.goForward()
+  await expect(page).toHaveURL(/from=1&to=53/)
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await row.focus()
+  await row.press('Enter')
+  await expect(page).toHaveURL(/from=1&to=20/)
+  await row.press(' ')
+  await expect(page).toHaveURL(/from=1&to=53/)
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
 test('stint analysis keeps full-race stats when the range is cut', async ({ page }) => {
