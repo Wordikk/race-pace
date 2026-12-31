@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { Classification, Comparison, Race, Series } from '../src/data'
+import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import { choose, picker } from './picker'
 
 const races: Race[] = [
@@ -208,4 +209,52 @@ test('an unknown race is not reported as an API failure', async ({ page }) => {
   await page.getByRole('button', { name: 'Open default comparison' }).click()
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
   await expect(page.getByText('Simulated timing and tyre strategies, not race results.')).toBeVisible()
+})
+
+test('export image works for the saved example and disables while a selection loads', async ({ page }) => {
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await mock(page, { hold })
+  await expect(page.getByText(/Saved example/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await expectHeaderFits(page)
+  const saved = await readExportInput(page)
+  expect(saved.sourceLabel).toBe('Synthetic data')
+  expect(saved.lapCounts).toBe('49 of 53 laps included')
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-53.png')
+  await choose(page, 'Driver B', 'NOR · Lando Norris · McLaren')
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeDisabled()
+  release()
+  await expect(page.getByRole('heading', { name: 'NOR', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-nor-laps-1-53.png')
+})
+
+test('export image covers a partial range, an empty result and a render failure', async ({ page }) => {
+  await mock(page)
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await choose(page, 'Last lap', '10')
+  await expect(page.getByText('9 of 10 laps included')).toBeVisible()
+  const partial = await readExportInput(page)
+  expect(partial.range).toBe('Laps 1–10')
+  expect(partial.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-10.png')
+
+  await choose(page, 'Last lap', '1')
+  await expect(page.getByText('No common laps')).toBeVisible()
+  const empty = await readExportInput(page)
+  expect(empty.lapCounts).toBe('0 of 1 laps included')
+  expect(empty.medians).toEqual(['—', '—'])
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-1.png')
+
+  await page.evaluate(() => {
+    HTMLCanvasElement.prototype.toBlob = function (callback) {
+      callback(null)
+    }
+  })
+  await page.getByRole('button', { name: 'Export image' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Could not export the image.')
+  await expectHeaderFits(page)
 })

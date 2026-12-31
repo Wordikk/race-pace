@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import { choose, picker } from './picker'
 
 test('real API replaces the preview and restores a custom comparison', async ({ page }) => {
@@ -102,5 +103,54 @@ test('unknown race, same team, missing time and a single lap stay distinct', asy
     await page.setViewportSize({ width, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+  expect(errors).toEqual([])
+})
+
+test('export image downloads a PNG of the current comparison', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await expectHeaderFits(page)
+  const italy = await readExportInput(page)
+  expect(italy.race).toContain('Italian Grand Prix')
+  expect(italy.drivers.map((driver) => driver.code)).toEqual(['LEC', 'PIA'])
+  expect(italy.range).toBe('Laps 1–53')
+  expect(italy.lapCounts).toBe('46 of 53 laps included')
+  expect(italy.medians[0]).not.toBe('—')
+  expect(italy.strategy).toContain('LEC')
+  expect(italy.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-53.png')
+
+  await choose(page, 'Race', 'Abu Dhabi Grand Prix 2024')
+  await choose(page, 'Driver A', 'NOR · Lando Norris · McLaren')
+  await choose(page, 'Last lap', '10')
+  await expect(page.getByText('9 of 10 laps included')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  const partial = await readExportInput(page)
+  expect(partial.range).toBe('Laps 1–10')
+  expect(partial.lapCounts).toBe('9 of 10 laps included')
+  expect(partial.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    `race-pace-abu-dhabi-2024-${partial.drivers[0].code.toLowerCase()}-${partial.drivers[1].code.toLowerCase()}-laps-1-10.png`
+  )
+
+  await choose(page, 'Race', 'British Grand Prix 2024')
+  await choose(page, 'Driver A', 'GAS · Pierre Gasly · Alpine')
+  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  const empty = await readExportInput(page)
+  expect(empty.lapCounts).toMatch(/^0 of \d+ laps included$/)
+  expect(empty.medians).toEqual(['—', '—'])
+  expect(empty.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    `race-pace-britain-2024-${empty.drivers[0].code.toLowerCase()}-${empty.drivers[1].code.toLowerCase()}-laps-1-52.png`
+  )
+  await expectHeaderFits(page)
   expect(errors).toEqual([])
 })
