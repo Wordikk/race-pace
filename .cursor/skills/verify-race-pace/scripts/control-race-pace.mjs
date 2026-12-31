@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createConnection } from 'node:net'
 import {
-  existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, openSync, closeSync, copyFileSync
+  existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, openSync, closeSync, copyFileSync,
+  renameSync, readdirSync, realpathSync
 } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
@@ -48,14 +49,33 @@ const uiWatchMs = () => {
   return DEFAULT_UI_WATCH_MS
 }
 
+const VERIFY_ROOT = process.env.RACEPACE_VERIFY_ROOT || '/tmp/race-pace-verify'
+const currentFile = join(VERIFY_ROOT, 'current')
+const liveBrowsersFile = join(VERIFY_ROOT, 'live-browsers.json')
+const liveBrowsersLock = join(VERIFY_ROOT, 'live-browsers.lock')
+const checkoutClaimsDir = join(VERIFY_ROOT, 'checkout-claims')
 const runId = () => process.env.RACEPACE_RUN_ID || readCurrent() || ''
 const runRoot = (id = runId()) => {
   if (!id) fail('Set RACEPACE_RUN_ID or run launch first.')
-  return join('/tmp/race-pace-verify', id)
+  return join(VERIFY_ROOT, id)
 }
-const currentFile = '/tmp/race-pace-verify/current'
 const readCurrent = () => (existsSync(currentFile) ? readFileSync(currentFile, 'utf8').trim() : '')
 const statePath = (id) => join(runRoot(id), 'scratch', 'state.json')
+const writeAtomic = (path, contents) => {
+  mkdirSync(dirname(path), { recursive: true })
+  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmp, contents)
+  renameSync(tmp, path)
+}
+const readStateIfPresent = (id) => {
+  const path = join(VERIFY_ROOT, id, 'scratch', 'state.json')
+  if (!existsSync(path)) return null
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return null
+  }
+}
 const loadState = (id = runId()) => {
   const path = statePath(id)
   if (!existsSync(path)) fail(`No launch state at ${path}. Run control-race-pace launch.`)
@@ -63,7 +83,172 @@ const loadState = (id = runId()) => {
 }
 const saveState = (state) => {
   mkdirSync(dirname(statePath(state.runId)), { recursive: true })
-  writeFileSync(statePath(state.runId), `${JSON.stringify(state, null, 2)}\n`)
+  writeAtomic(statePath(state.runId), `${JSON.stringify(state, null, 2)}\n`)
+}
+const checkoutPath = (value) => {
+  try {
+    return realpathSync(value)
+  } catch {
+    return resolve(value || '')
+  }
+}
+const recordedPids = (state) =>
+  [state?.launchPid, state?.depsPid, state?.apiPid, state?.webPid, state?.browserPid].filter(Boolean)
+const runHoldsProcesses = (state) => recordedPids(state).some((pid) => alive(pid))
+const listRunIds = () => {
+  if (!existsSync(VERIFY_ROOT)) return []
+  return readdirSync(VERIFY_ROOT, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== 'checkout-claims')
+    .map((entry) => entry.name)
+    .filter((id) => existsSync(join(VERIFY_ROOT, id, 'scratch', 'state.json')))
+}
+const listActiveRunIds = () => listRunIds().filter((id) => runHoldsProcesses(readStateIfPresent(id)))
+const resolveCleanupRunId = () => {
+  if (process.env.RACEPACE_RUN_ID) return process.env.RACEPACE_RUN_ID
+  const active = listActiveRunIds()
+  if (active.length === 1) return active[0]
+  if (active.length === 0) return ''
+  fail(
+    `RACEPACE_RUN_ID is unset and ${active.length} runs are active: ${active.join(', ')}. Set RACEPACE_RUN_ID to the run you want to clean.`
+  )
+}
+const checkoutClaimKey = (repo = REPO) => createHash('sha256').update(checkoutPath(repo)).digest('hex').slice(0, 16)
+const checkoutClaimFile = (repo = REPO) => join(checkoutClaimsDir, `${checkoutClaimKey(repo)}.json`)
+const checkoutClaimLock = (repo = REPO) => join(checkoutClaimsDir, `${checkoutClaimKey(repo)}.lock`)
+const claimHeld = (claim) => {
+  if (!claim?.runId) return false
+  const state = readStateIfPresent(claim.runId)
+  if (state && runHoldsProcesses(state)) return true
+  if (claim.pid && alive(claim.pid)) return true
+  return false
+}
+const SCRIPT_PATH = fileURLToPath(import.meta.url)
+let claimedCheckoutId = null
+const applyCheckoutUpdate = (op) => {
+  mkdirSync(checkoutClaimsDir, { recursive: true })
+  const repo = checkoutPath(op.repo || REPO)
+  const claimFile = checkoutClaimFile(repo)
+  if (op.action === 'claim') {
+    if (existsSync(claimFile)) {
+      let claim = null
+      try { claim = JSON.parse(readFileSync(claimFile, 'utf8')) } catch {}
+      if (claim && claim.runId !== op.runId && claimHeld(claim)) {
+        console.error(
+          `FAIL Checkout ${repo} is held by run ${claim.runId}. Parallel stacks need a separate git worktree. Cleanup run ${claim.runId} first, or launch from another worktree.`
+        )
+        process.exit(1)
+      }
+    }
+    for (const other of listRunIds()) {
+      if (other === op.runId) continue
+      const state = readStateIfPresent(other)
+      if (!state || checkoutPath(state.repo || '') !== repo) continue
+      if (!runHoldsProcesses(state)) continue
+      console.error(
+        `FAIL Checkout ${repo} is held by run ${other}. Parallel stacks need a separate git worktree. Cleanup run ${other} first, or launch from another worktree.`
+      )
+      process.exit(1)
+    }
+    writeAtomic(claimFile, `${JSON.stringify({ runId: op.runId, pid: op.pid, repo }, null, 2)}\n`)
+    process.stdout.write(`${JSON.stringify({ ok: true, runId: op.runId })}\n`)
+    return
+  }
+  if (op.action === 'release') {
+    if (existsSync(claimFile)) {
+      let claim = null
+      try { claim = JSON.parse(readFileSync(claimFile, 'utf8')) } catch {}
+      if (!claim?.runId || claim.runId === op.runId) rmSync(claimFile, { force: true })
+    }
+    process.stdout.write(`${JSON.stringify({ ok: true })}\n`)
+    return
+  }
+  console.error(`FAIL unknown checkout action ${op.action}`)
+  process.exit(1)
+}
+const claimCheckout = (id) => {
+  mkdirSync(checkoutClaimsDir, { recursive: true })
+  const lockFile = checkoutClaimLock()
+  if (!existsSync(lockFile)) writeFileSync(lockFile, '')
+  const result = spawnSync(
+    'flock',
+    ['-x', lockFile, process.execPath, SCRIPT_PATH, '--checkout-update', JSON.stringify({
+      action: 'claim',
+      runId: id,
+      pid: process.pid,
+      repo: checkoutPath(REPO)
+    })],
+    { encoding: 'utf8', env: process.env }
+  )
+  if (result.status !== 0) {
+    fail(
+      (result.stderr || result.stdout || 'Checkout claim failed').trim().replace(/^FAIL\s+/, '') || 'Checkout claim failed'
+    )
+  }
+  claimedCheckoutId = id
+}
+const releaseCheckout = (id) => {
+  mkdirSync(checkoutClaimsDir, { recursive: true })
+  const lockFile = checkoutClaimLock()
+  if (!existsSync(lockFile)) writeFileSync(lockFile, '')
+  spawnSync(
+    'flock',
+    ['-x', lockFile, process.execPath, SCRIPT_PATH, '--checkout-update', JSON.stringify({
+      action: 'release',
+      runId: id,
+      repo: checkoutPath(REPO)
+    })],
+    { encoding: 'utf8', env: process.env }
+  )
+  if (claimedCheckoutId === id) claimedCheckoutId = null
+}
+const stopPartialLaunch = (id) => {
+  const state = readStateIfPresent(id)
+  if (!state) return
+  for (const pid of recordedPids(state)) killGroup(pid)
+}
+const updateLiveBrowsers = (op) => {
+  mkdirSync(VERIFY_ROOT, { recursive: true })
+  const result = spawnSync(
+    'flock',
+    ['-x', liveBrowsersLock, process.execPath, SCRIPT_PATH, '--registry-update', JSON.stringify(op)],
+    { encoding: 'utf8' }
+  )
+  if (result.status !== 0) {
+    fail('Live browser registry update failed', `${result.stderr || ''}${result.stdout || ''}`.trim())
+  }
+  try {
+    return JSON.parse(result.stdout || '[]')
+  } catch {
+    return []
+  }
+}
+const applyRegistryUpdate = (op) => {
+  const entries = (() => {
+    if (!existsSync(liveBrowsersFile)) return []
+    try {
+      const parsed = JSON.parse(readFileSync(liveBrowsersFile, 'utf8'))
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  })()
+  let next = entries
+  if (op.action === 'remember') {
+    next = entries.filter((entry) => entry.pid !== op.pid)
+    next.push({ pid: op.pid, evidence: op.evidence, runId: op.runId || null })
+  } else if (op.action === 'forget') {
+    next = entries.filter((entry) => entry.pid !== op.pid)
+  } else if (op.action === 'drop') {
+    const drop = new Set((op.pids || []).map(Number))
+    next = entries.filter((entry) => !drop.has(Number(entry.pid)))
+  } else if (op.action === 'clear') {
+    next = []
+  } else if (op.action !== 'read') {
+    console.error(`FAIL unknown registry action ${op.action}`)
+    process.exit(1)
+  }
+  if (op.action !== 'read') writeAtomic(liveBrowsersFile, `${JSON.stringify(next, null, 2)}\n`)
+  process.stdout.write(`${JSON.stringify(op.action === 'read' ? entries : next)}\n`)
 }
 
 const fail = (message, extra) => {
@@ -142,6 +327,7 @@ const waitFor = async (label, fn, timeoutMs = 180000) => {
       const value = await fn()
       if (value) return value
     } catch (error) {
+      if (error?.alreadyReported) throw error
       last = String(error.message || error)
     }
     await delay(400)
@@ -149,26 +335,47 @@ const waitFor = async (label, fn, timeoutMs = 180000) => {
   fail(`${label} not ready`, last)
 }
 
-const killGroup = (pid) => {
+const listDescendants = (pid) => {
+  const found = []
+  const walk = (parent) => {
+    let entries = []
+    try { entries = readdirSync('/proc') } catch { return }
+    for (const name of entries) {
+      if (!/^\d+$/.test(name)) continue
+      const child = Number(name)
+      try {
+        const status = readFileSync(`/proc/${name}/status`, 'utf8')
+        const ppid = Number(/^PPid:\s*(\d+)/m.exec(status)?.[1] || 0)
+        if (ppid === parent) {
+          found.push(child)
+          walk(child)
+        }
+      } catch {}
+    }
+  }
+  walk(pid)
+  return found
+}
+const signalTree = (pid, signal) => {
   if (!pid) return
-  try { process.kill(-pid, 'SIGTERM') } catch {
-    try { process.kill(pid, 'SIGTERM') } catch {}
+  const tree = [...listDescendants(pid)].reverse()
+  try { process.kill(-pid, signal) } catch {}
+  for (const target of [...tree, pid]) {
+    try { process.kill(target, signal) } catch {}
   }
 }
-const killGroupHard = (pid) => {
-  if (!pid) return
-  try { process.kill(-pid, 'SIGKILL') } catch {
-    try { process.kill(pid, 'SIGKILL') } catch {}
-  }
-}
+const killGroup = (pid) => signalTree(pid, 'SIGTERM')
+const killGroupHard = (pid) => signalTree(pid, 'SIGKILL')
 const alive = (pid) => {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 const stopPid = async (pid) => {
-  if (!pid || !alive(pid)) return
+  if (!pid) return
+  const tree = [pid, ...listDescendants(pid)]
+  if (!tree.some((target) => alive(target))) return
   killGroup(pid)
   await delay(400)
-  if (alive(pid)) killGroupHard(pid)
+  if (tree.some((target) => alive(target))) killGroupHard(pid)
 }
 
 const schemaProps = (openapi, name) =>
@@ -366,19 +573,41 @@ const browserRpc = (socketPath, msg) => new Promise((resolveRpc, reject) => {
 })
 
 const ensureDeps = async () => {
-  if (!existsSync(join(REPO, 'src/Web/node_modules/playwright'))) {
-    await runLogged('npm', ['ci'], join(REPO, 'src/Web'), join(runRoot(), 'scratch', 'npm-ci.log'))
+  const forced = process.env.RACEPACE_DEPS_ARGV
+  const needInstall = !existsSync(join(REPO, 'src/Web/node_modules/playwright'))
+  if (!forced && !needInstall) return
+  const argv = forced ? JSON.parse(forced) : ['npm', 'ci']
+  if (!Array.isArray(argv) || argv.length === 0) fail('RACEPACE_DEPS_ARGV must be a JSON argv array')
+  const [command, ...commandArgv] = argv
+  const cwd = forced ? REPO : join(REPO, 'src/Web')
+  const logPath = join(runRoot(), 'scratch', forced ? 'deps-forced.log' : 'npm-ci.log')
+  const id = runId()
+  try {
+    await runLogged(command, commandArgv, cwd, logPath, {
+      onSpawn: (pid) => {
+        const state = readStateIfPresent(id)
+        if (state) saveState({ ...state, depsPid: pid })
+      }
+    })
+  } finally {
+    const state = readStateIfPresent(id)
+    if (state?.depsPid) saveState({ ...state, depsPid: null })
   }
 }
 
-const runLogged = (command, argv, cwd, logPath) => new Promise((resolveRun, reject) => {
+const runLogged = (command, argv, cwd, logPath, { onSpawn } = {}) => new Promise((resolveRun, reject) => {
   mkdirSync(dirname(logPath), { recursive: true })
   const out = openSync(logPath, 'a')
-  const child = spawn(command, argv, { cwd, stdio: ['ignore', out, out] })
-  child.on('exit', (code) => {
+  const child = spawn(command, argv, {
+    cwd,
+    detached: true,
+    stdio: ['ignore', out, out]
+  })
+  if (onSpawn) onSpawn(child.pid)
+  child.on('exit', (code, signal) => {
     closeSync(out)
     if (code === 0) resolveRun()
-    else reject(new Error(`${command} ${argv.join(' ')} exited ${code}; see ${logPath}`))
+    else reject(new Error(`${command} ${argv.join(' ')} exited ${code ?? signal}; see ${logPath}`))
   })
 })
 
@@ -398,21 +627,41 @@ const spawnLogged = (command, argv, cwd, logPath, env) => {
 const launch = async () => {
   const id = process.env.RACEPACE_RUN_ID || `run-${Date.now()}`
   process.env.RACEPACE_RUN_ID = id
-  mkdirSync('/tmp/race-pace-verify', { recursive: true })
-  writeFileSync(currentFile, `${id}\n`)
+  mkdirSync(VERIFY_ROOT, { recursive: true })
   const root = runRoot(id)
   const scratch = join(root, 'scratch')
   const evidence = process.env.RACEPACE_EVIDENCE || join(root, 'evidence')
   mkdirSync(scratch, { recursive: true })
   mkdirSync(evidence, { recursive: true })
   if (existsSync(statePath(id))) fail(`Run ${id} is already launched. Cleanup first.`)
+  // Claim the checkout before npm install or port selection so two simultaneous
+  // Launches cannot both pass the occupancy check.
+  claimCheckout(id)
+  saveState({
+    runId: id,
+    repo: checkoutPath(REPO),
+    launchPid: process.pid,
+    depsPid: null,
+    ready: false,
+    apiPort: null,
+    webPort: null,
+    apiUrl: null,
+    webUrl: null,
+    apiPid: null,
+    webPid: null,
+    browserPid: null,
+    socketPath: join(scratch, 'browser.sock'),
+    evidenceDir: evidence,
+    scratchDir: scratch
+  })
+  writeAtomic(currentFile, `${id}\n`)
 
   await ensureDeps()
   const dotnet = which('dotnet')
   if (!dotnet) fail('dotnet is not on PATH. Install the .NET 10 SDK.')
 
-  const apiPort = Number(process.env.RACEPACE_API_PORT) || await pickPort(15050)
-  const webPort = Number(process.env.RACEPACE_WEB_PORT) || await pickPort(15173)
+  const apiPort = Number(process.env.RACEPACE_API_PORT) || await pickPort(16050)
+  const webPort = Number(process.env.RACEPACE_WEB_PORT) || await pickPort(16173)
   if (!(await portFree(apiPort))) fail(`API port ${apiPort} is already taken. Refusing to share an instance.`)
   if (!(await portFree(webPort))) fail(`Web port ${webPort} is already taken. Refusing to share an instance.`)
 
@@ -423,14 +672,33 @@ const launch = async () => {
   const browserLog = join(scratch, 'browser.log')
   const socketPath = join(scratch, 'browser.sock')
   const readyFile = join(scratch, 'browser.ready')
+  const state = {
+    ...readStateIfPresent(id),
+    runId: id,
+    repo: checkoutPath(REPO),
+    launchPid: process.pid,
+    ready: false,
+    apiPort,
+    webPort,
+    apiUrl,
+    webUrl,
+    apiPid: null,
+    webPid: null,
+    browserPid: null,
+    socketPath,
+    evidenceDir: evidence,
+    scratchDir: scratch
+  }
+  saveState(state)
 
   console.log(`Building/starting API on ${apiUrl}`)
-  const apiPid = spawnLogged(dotnet, ['run', '--project', 'src/Api', '-c', 'Release', '--no-launch-profile'], REPO, apiLog, {
+  state.apiPid = spawnLogged(dotnet, ['run', '--project', 'src/Api', '-c', 'Release', '--no-launch-profile'], REPO, apiLog, {
     ASPNETCORE_ENVIRONMENT: 'Production',
     ASPNETCORE_URLS: apiUrl,
     Cors__AllowedOrigins__0: webUrl,
     Cors__AllowedOrigins__1: `http://localhost:${webPort}`
   })
+  saveState(state)
 
   await waitFor('API /health', async () => {
     const { response, text } = await fetchBuf(`${apiUrl}/health`, 2000)
@@ -442,39 +710,30 @@ const launch = async () => {
   }, 30000)
 
   console.log(`Starting dashboard on ${webUrl}`)
-  const webPid = spawnLogged('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], join(REPO, 'src/Web'), webLog, {
+  state.webPid = spawnLogged('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], join(REPO, 'src/Web'), webLog, {
     VITE_API_BASE_URL: apiUrl
   })
+  saveState(state)
   await waitFor('Vite dashboard', async () => {
+    if (state.webPid && !alive(state.webPid)) fail('Vite dashboard exited before it became ready')
     const { response, text } = await fetchBuf(webUrl, 2000)
     return response.ok && text.includes('root')
   }, 60000)
 
-  const browserPid = spawnLogged(process.execPath, [join(SKILL_DIR, 'scripts/browser-host.mjs')], REPO, browserLog, {
+  state.browserPid = spawnLogged(process.execPath, [join(SKILL_DIR, 'scripts/browser-host.mjs')], REPO, browserLog, {
     RACEPACE_REPO: REPO,
     RACEPACE_BROWSER_SOCKET: socketPath,
     RACEPACE_BROWSER_READY: readyFile
   })
+  saveState(state)
   await waitFor('browser host', async () => existsSync(readyFile) && existsSync(socketPath), 30000)
 
-  const sha = await resolveSha()
-  const state = {
-    runId: id,
-    repo: REPO,
-    sha,
-    apiPort,
-    webPort,
-    apiUrl,
-    webUrl,
-    apiPid,
-    webPid,
-    browserPid,
-    socketPath,
-    evidenceDir: evidence,
-    scratchDir: scratch
-  }
+  state.sha = await resolveSha()
+  state.ready = true
   saveState(state)
   writeFileSync(join(evidence, 'launch.json'), `${JSON.stringify(state, null, 2)}\n`)
+  // Cleanup owns the checkout claim from here.
+  claimedCheckoutId = null
   console.log(`READY run ${id}`)
   console.log(`API ${apiUrl}`)
   console.log(`WEB ${webUrl}`)
@@ -639,7 +898,7 @@ const sawDriveText = async (socketPath, text, timeout, feature, width) => {
       fail(`${feature} at ${width}px: UI root stayed empty. pageerrors: ${err.errors.join(' | ') || 'none'}`)
     }
     const body = await browserRpc(socketPath, { cmd: 'text' })
-    if (body.text.includes(text)) return body.text
+    if (body.text.includes(text) && !previewVisible(body.text)) return body.text
     await delay(300)
   }
   return null
@@ -650,6 +909,12 @@ const waitDriveText = async (socketPath, text, timeout, feature, width) => {
   if (found) return found
   const err = await browserRpc(socketPath, { cmd: 'errors' })
   const body = await browserRpc(socketPath, { cmd: 'text' })
+  if (body.text.includes(text) && previewVisible(body.text)) {
+    fail(
+      `${feature} at ${width}px: timed out after ${timeout}ms waiting for API data. "${text}" was visible, but Saved example, Connecting to API, or API unavailable remained.`,
+      `pageerrors: ${err.errors.join(' | ') || 'none'}\nvisible: ${body.text.slice(0, 500)}`
+    )
+  }
   fail(
     `${feature} at ${width}px: timed out after ${timeout}ms waiting for "${text}".`,
     `pageerrors: ${err.errors.join(' | ') || 'none'}\nvisible: ${body.text.slice(0, 500)}`
@@ -658,6 +923,13 @@ const waitDriveText = async (socketPath, text, timeout, feature, width) => {
 
 const capture = async (socketPath, evidence, feature, slug, width) => {
   const label = width === 360 ? 'mobile' : 'desktop'
+  const body = await browserRpc(socketPath, { cmd: 'text' })
+  if (previewVisible(body.text)) {
+    fail(
+      `${feature} at ${width}px: refused screenshot while Saved example, Connecting to API, or API unavailable was still visible.`,
+      body.text.slice(0, 500)
+    )
+  }
   const file = join(evidence, `${feature}-${slug}-${label}.png`)
   const aria = join(evidence, `${feature}-${slug}-${label}.aria.txt`)
   await browserRpc(socketPath, { cmd: 'screenshot', path: file, fullPage: true })
@@ -1024,27 +1296,12 @@ const drive = async () => {
   }
 }
 
-const liveBrowsersFile = '/tmp/race-pace-verify/live-browsers.json'
-const readLiveBrowsers = () => {
-  if (!existsSync(liveBrowsersFile)) return []
-  try {
-    const parsed = JSON.parse(readFileSync(liveBrowsersFile, 'utf8'))
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-const writeLiveBrowsers = (entries) => {
-  mkdirSync('/tmp/race-pace-verify', { recursive: true })
-  writeFileSync(liveBrowsersFile, `${JSON.stringify(entries, null, 2)}\n`)
-}
+const readLiveBrowsers = () => updateLiveBrowsers({ action: 'read' })
 const rememberLiveBrowser = (pid, evidence, id = runId()) => {
-  const next = readLiveBrowsers().filter((entry) => entry.pid !== pid)
-  next.push({ pid, evidence, runId: id || null })
-  writeLiveBrowsers(next)
+  updateLiveBrowsers({ action: 'remember', pid, evidence, runId: id || null })
 }
 const forgetLiveBrowser = (pid) => {
-  writeLiveBrowsers(readLiveBrowsers().filter((entry) => entry.pid !== pid))
+  updateLiveBrowsers({ action: 'forget', pid })
 }
 const liveBrowserBelongsToRun = (entry, id, evidenceHint) => {
   if (!id) return false
@@ -1109,14 +1366,11 @@ const stopRememberedLiveBrowsers = async ({ allRuns = false, id = runId(), evide
   const selected = allRuns
     ? entries
     : entries.filter((entry) => liveBrowserBelongsToRun(entry, id, evidenceHint))
-  const remaining = allRuns
-    ? []
-    : entries.filter((entry) => !liveBrowserBelongsToRun(entry, id, evidenceHint))
   for (const entry of selected) {
     try { await browserRpc(join(entry.evidence, 'live-browser', 'browser.sock'), { cmd: 'close' }) } catch {}
     await stopPid(entry.pid)
   }
-  writeLiveBrowsers(remaining)
+  updateLiveBrowsers({ action: 'drop', pids: selected.map((entry) => entry.pid) })
   return selected.length
 }
 
@@ -1154,8 +1408,8 @@ const browserCmd = async () => {
 }
 
 const cleanup = async () => {
-  const id = runId()
   const allRuns = has('--all-runs')
+  const id = process.env.RACEPACE_RUN_ID || (allRuns ? '' : resolveCleanupRunId())
   if (!id && !allRuns) {
     console.log('Nothing to clean')
     return
@@ -1169,16 +1423,22 @@ const cleanup = async () => {
   const evidence = process.env.RACEPACE_EVIDENCE || join(root, 'evidence')
   await stopRememberedLiveBrowsers({ allRuns, id, evidenceHint: evidence })
   await stopLiveBrowser(evidence)
-  let state = null
-  if (existsSync(statePath(id))) state = JSON.parse(readFileSync(statePath(id), 'utf8'))
+  const state = readStateIfPresent(id)
   if (state) {
     try { await browserRpc(state.socketPath, { cmd: 'close' }) } catch {}
     await stopPid(state.browserPid)
     await stopPid(state.webPid)
     await stopPid(state.apiPid)
+    await stopPid(state.depsPid)
+    await stopPid(state.launchPid)
   }
+  releaseCheckout(id)
   if (existsSync(join(root, 'scratch'))) rmSync(join(root, 'scratch'), { recursive: true, force: true })
-  if (readCurrent() === id && existsSync(currentFile)) rmSync(currentFile)
+  if (readCurrent() === id && existsSync(currentFile)) {
+    const remaining = listActiveRunIds()
+    if (remaining.length === 1) writeAtomic(currentFile, `${remaining[0]}\n`)
+    else rmSync(currentFile)
+  }
   if (!existsSync(evidence)) fail(`Cleanup removed evidence at ${evidence}`)
   console.log(`CLEANED run ${id}`)
   console.log(`EVIDENCE retained at ${evidence}`)
@@ -1206,11 +1466,16 @@ control-race-pace mismatch [--api-fixture DIR] [--front-url URL] [--api-url URL]
 control-race-pace drive <italy-default|classification-finish-status|australia-vsc|stint-analysis|gap-chart|race-selection-share|saved-example> [--live]
 control-race-pace browser <goto|click|fill|press|wait|screenshot|snapshot|text|errors|viewport|scroll> ...
 control-race-pace cleanup [--all-runs]
+  Cleanup without RACEPACE_RUN_ID uses the single active run, or exits listing active run ids.
 control-race-pace tests`)
 }
 
 try {
-  if (cmd === 'launch') await launch()
+  if (cmd === '--registry-update') {
+    applyRegistryUpdate(JSON.parse(args[1] || '{}'))
+  } else if (cmd === '--checkout-update') {
+    applyCheckoutUpdate(JSON.parse(args[1] || '{}'))
+  } else if (cmd === 'launch') await launch()
   else if (cmd === 'doctor') await doctor()
   else if (cmd === 'mismatch') {
     try {
@@ -1218,7 +1483,7 @@ try {
         frontUrl: flag('--front-url', LIVE_FRONT),
         apiUrl: flag('--api-url', LIVE_API),
         fixtureDir: flag('--api-fixture', null),
-        evidenceDir: flag('--evidence', process.env.RACEPACE_EVIDENCE || join('/tmp/race-pace-verify', 'mismatch')),
+        evidenceDir: flag('--evidence', process.env.RACEPACE_EVIDENCE || join(VERIFY_ROOT, 'mismatch')),
         compareLocalDemo: !flag('--api-fixture', null),
         requireControls: !flag('--api-fixture', null),
         requireCatalogV2: !flag('--api-fixture', null)
@@ -1237,6 +1502,11 @@ try {
   else if (cmd === 'tests') await tests()
   else usage()
 } catch (error) {
+  if (claimedCheckoutId) {
+    const id = claimedCheckoutId
+    stopPartialLaunch(id)
+    releaseCheckout(id)
+  }
   if (!error?.alreadyReported) console.error(`FAIL ${error.stack || error.message || String(error)}`)
   process.exit(1)
 }
