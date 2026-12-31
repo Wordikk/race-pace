@@ -53,7 +53,9 @@ const saveState = (state) => {
 const fail = (message, extra) => {
   console.error(`FAIL ${message}`)
   if (extra) console.error(extra)
-  process.exit(1)
+  const error = new Error(message)
+  error.alreadyReported = true
+  throw error
 }
 const pass = (message) => console.log(`PASS ${message}`)
 
@@ -129,8 +131,20 @@ const killGroup = (pid) => {
     try { process.kill(pid, 'SIGTERM') } catch {}
   }
 }
+const killGroupHard = (pid) => {
+  if (!pid) return
+  try { process.kill(-pid, 'SIGKILL') } catch {
+    try { process.kill(pid, 'SIGKILL') } catch {}
+  }
+}
 const alive = (pid) => {
   try { process.kill(pid, 0); return true } catch { return false }
+}
+const stopPid = async (pid) => {
+  if (!pid || !alive(pid)) return
+  killGroup(pid)
+  await delay(400)
+  if (alive(pid)) killGroupHard(pid)
 }
 
 const schemaProps = (openapi, name) =>
@@ -303,7 +317,9 @@ const reportMismatch = async (opts) => {
   console.log(lines.join('\n'))
   if (fails.length) {
     for (const item of fails) console.error(`FAIL ${item}`)
-    process.exit(1)
+    const error = new Error('frontend/API mismatch or control check failed')
+    error.alreadyReported = true
+    throw error
   }
   pass('frontend and API schemas match; control values hold')
 }
@@ -460,8 +476,8 @@ const doctor = async () => {
     })
     if (fixtureDir) return
     if (target === 'live' || has('--mismatch')) {
-      const socketPath = await ensureLiveBrowser(evidenceDir)
       try {
+        const socketPath = await ensureLiveBrowser(evidenceDir)
         await probeUiCrash(socketPath, flag('--front-url', LIVE_FRONT), evidenceDir, 'live')
       } finally {
         await stopLiveBrowser(evidenceDir)
@@ -503,7 +519,25 @@ const doctor = async () => {
 
 const observedCrash = (errors) => errors.find((item) => /toUpperCase/.test(item))
 
+const previewVisible = (body) =>
+  body.includes('Saved example') || body.includes('Connecting to API') || body.includes('API unavailable')
+
+const apiSettledItaly = (body, empty) =>
+  Boolean(body.includes('46 of 53 laps included') && !empty && !previewVisible(body))
+
+const failOnBrowserErrors = (label, errors, evidenceDir, extra = {}) => {
+  if (!errors.length) return
+  const crash = observedCrash(errors)
+  writeFileSync(
+    join(evidenceDir, `doctor-${label}-ui.json`),
+    `${JSON.stringify({ crash: crash || null, errors, settled: false, ...extra }, null, 2)}\n`
+  )
+  if (crash) fail(`observed toUpperCase crash on ${label} UI: ${crash}`)
+  fail(`${label} UI reported browser errors: ${errors.join(' | ')}`)
+}
+
 const probeUiCrash = async (socketPath, webUrl, evidenceDir, label) => {
+  await browserRpc(socketPath, { cmd: 'clearErrors' })
   await browserRpc(socketPath, { cmd: 'viewport', width: 1280, height: 800 })
   await browserRpc(socketPath, { cmd: 'goto', url: `${webUrl.replace(/\/$/, '')}/?race=italy-2024&driverA=16&driverB=81` })
   const started = Date.now()
@@ -513,23 +547,37 @@ const probeUiCrash = async (socketPath, webUrl, evidenceDir, label) => {
   while (Date.now() - started < 20000) {
     const err = await browserRpc(socketPath, { cmd: 'errors' })
     errors = err.errors
-    const crash = observedCrash(errors)
     const root = await browserRpc(socketPath, { cmd: 'rootEmpty' })
     empty = root.empty
     const text = await browserRpc(socketPath, { cmd: 'text' })
     body = text.text
-    if (crash) {
-      writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash, errors, empty, body: body.slice(0, 500) }, null, 2)}\n`)
-      fail(`observed toUpperCase crash on ${label} UI: ${crash}`)
-    }
-    if (body.includes('46 of 53 laps included') && !empty) {
-      writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash: null, errors, empty, settled: true }, null, 2)}\n`)
+    failOnBrowserErrors(label, errors, evidenceDir, { empty, body: body.slice(0, 500) })
+    if (apiSettledItaly(body, empty)) {
+      const watchUntil = Date.now() + 1500
+      while (Date.now() < watchUntil) {
+        const settledErrors = (await browserRpc(socketPath, { cmd: 'errors' })).errors
+        const settledText = (await browserRpc(socketPath, { cmd: 'text' })).text
+        failOnBrowserErrors(label, settledErrors, evidenceDir, { empty, body: settledText.slice(0, 500) })
+        if (!apiSettledItaly(settledText, empty)) break
+        await delay(200)
+      }
+      const settledErrors = (await browserRpc(socketPath, { cmd: 'errors' })).errors
+      const settledText = (await browserRpc(socketPath, { cmd: 'text' })).text
+      failOnBrowserErrors(label, settledErrors, evidenceDir, { empty, body: settledText.slice(0, 500) })
+      if (!apiSettledItaly(settledText, empty)) continue
+      writeFileSync(
+        join(evidenceDir, `doctor-${label}-ui.json`),
+        `${JSON.stringify({ crash: null, errors: settledErrors, empty, settled: true, preview: false }, null, 2)}\n`
+      )
       return
     }
     await delay(400)
   }
-  writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash: null, errors, empty, body: body.slice(0, 800) }, null, 2)}\n`)
+  writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash: observedCrash(errors) || null, errors, empty, body: body.slice(0, 800) }, null, 2)}\n`)
   if (empty) fail(`${label} UI stayed empty after 20s; pageerrors: ${errors.join(' | ') || 'none'}`)
+  if (previewVisible(body)) {
+    fail(`${label} UI still showed Saved example or Connecting to API after 20s. Text: ${body.slice(0, 400)}`)
+  }
   fail(`${label} UI did not settle on Italy 46 of 53 within 20s. Text: ${body.slice(0, 400)}`)
 }
 
@@ -580,10 +628,31 @@ const drive = async () => {
   const webUrl = flag('--url', live ? LIVE_FRONT : state.webUrl)
   const evidence = flag('--evidence', live ? (process.env.RACEPACE_EVIDENCE || join('/tmp/race-pace-verify', 'live-evidence')) : state.evidenceDir)
   mkdirSync(evidence, { recursive: true })
-  const socketPath = live ? await ensureLiveBrowser(evidence) : state.socketPath
   const timeout = driveTimeout(live)
   const origin = webUrl.replace(/\/$/, '')
   const files = []
+  let socketPath = null
+
+  const readShareParams = (shareUrl) => {
+    let parsed
+    try {
+      parsed = new URL(shareUrl)
+    } catch {
+      fail(`${feature}: share URL is not absolute: ${shareUrl}`)
+    }
+    return {
+      race: parsed.searchParams.get('race'),
+      driverA: parsed.searchParams.get('driverA'),
+      driverB: parsed.searchParams.get('driverB'),
+      from: parsed.searchParams.get('from'),
+      to: parsed.searchParams.get('to'),
+      filtered: parsed.searchParams.get('filtered')
+    }
+  }
+
+  const runDrive = async () => {
+  socketPath = live ? await ensureLiveBrowser(evidence) : state.socketPath
+  await browserRpc(socketPath, { cmd: 'clearErrors' })
 
   const openView = async (path, wait, width, height, mustInclude = []) => {
     await browserRpc(socketPath, { cmd: 'viewport', width, height })
@@ -624,11 +693,24 @@ const drive = async () => {
       files.push(await capture(socketPath, evidence, feature, 'australia-vsc', width))
     }
   } else if (feature === 'race-selection-share') {
+    const selected = { race: 'australia-2025', driverA: '4', driverB: '81', from: '5', to: '57', filtered: 'true' }
     for (const [width, height] of [[1280, 800], [360, 800]]) {
       await openView('/', '46 of 53 laps included', width, height)
       await browserRpc(socketPath, { cmd: 'click', role: 'combobox', name: 'Race' })
       await browserRpc(socketPath, { cmd: 'click', role: 'option', name: 'Australian Grand Prix 2025', exact: true })
       await waitDriveText(socketPath, '48 of 57 laps included', timeout, feature, width)
+      await browserRpc(socketPath, { cmd: 'click', role: 'combobox', name: 'Driver A' })
+      await browserRpc(socketPath, { cmd: 'click', role: 'option', name: 'NOR · Lando Norris · McLaren', exact: true })
+      await waitDriveText(socketPath, 'NOR', timeout, feature, width)
+      await browserRpc(socketPath, { cmd: 'click', role: 'combobox', name: 'First lap' })
+      await browserRpc(socketPath, { cmd: 'click', role: 'option', name: '5', exact: true })
+      await waitDriveText(socketPath, 'laps included', timeout, feature, width)
+      const current = readShareParams((await browserRpc(socketPath, { cmd: 'url' })).url)
+      for (const [key, value] of Object.entries(selected)) {
+        if (current[key] !== value) {
+          fail(`${feature} at ${width}px: selected ${key}=${current[key]} (want ${value})`)
+        }
+      }
       await browserRpc(socketPath, { cmd: 'click', role: 'button', name: 'Share view' })
       let shareUrl = ''
       if (await sawDriveText(socketPath, 'Copied', 4000, feature, width)) {
@@ -640,17 +722,29 @@ const drive = async () => {
         const field = await browserRpc(socketPath, { cmd: 'inputValue', label: 'Copy view URL' })
         shareUrl = field.value
       }
-      for (const key of ['race=australia-2025', 'driverA=', 'driverB=', 'from=', 'to=', 'filtered=']) {
-        if (!shareUrl.includes(key)) fail(`${feature} at ${width}px: share URL missing ${key}: ${shareUrl}`)
+      const shared = readShareParams(shareUrl)
+      if (shared.race !== 'australia-2025') {
+        fail(`${feature} at ${width}px: share URL race=${shared.race} (want australia-2025): ${shareUrl}`)
+      }
+      for (const key of ['driverA', 'driverB', 'from', 'to', 'filtered']) {
+        if (shared[key] !== selected[key]) {
+          fail(`${feature} at ${width}px: share URL ${key}=${shared[key]} (want ${selected[key]}): ${shareUrl}`)
+        }
       }
       writeFileSync(join(evidence, `${feature}-${width === 360 ? 'mobile' : 'desktop'}-url.txt`), `${shareUrl}\n`)
       await browserRpc(socketPath, { cmd: 'goto', url: `${origin}/?race=italy-2024&driverA=16&driverB=81` })
       await waitDriveText(socketPath, '46 of 53 laps included', timeout, feature, width)
       await browserRpc(socketPath, { cmd: 'goto', url: shareUrl })
-      await waitDriveText(socketPath, '48 of 57 laps included', timeout, feature, width)
+      await waitDriveText(socketPath, 'Australian Grand Prix 2025', timeout, feature, width)
       const restored = await browserRpc(socketPath, { cmd: 'text' })
-      if (!restored.text.includes('Australian Grand Prix 2025')) {
-        fail(`${feature} at ${width}px: opening the share URL did not restore Australia 2025`)
+      if (!restored.text.includes('Australian Grand Prix 2025') || !restored.text.includes('NOR')) {
+        fail(`${feature} at ${width}px: opening the share URL did not restore Australia 2025 NOR`)
+      }
+      const restoredParams = readShareParams((await browserRpc(socketPath, { cmd: 'url' })).url)
+      for (const [key, value] of Object.entries(selected)) {
+        if (restoredParams[key] !== value) {
+          fail(`${feature} at ${width}px: restored ${key}=${restoredParams[key]} (want ${value})`)
+        }
       }
       files.push(await capture(socketPath, evidence, feature, 'share-restored', width))
     }
@@ -699,7 +793,36 @@ const drive = async () => {
   writeFileSync(join(evidence, `${feature}-drive.json`), `${JSON.stringify({ feature, webUrl, files, live }, null, 2)}\n`)
   pass(`drove ${feature}`)
   for (const file of files) console.log(`EVIDENCE ${file}`)
-  if (live) await stopLiveBrowser(evidence)
+  }
+
+  try {
+    await runDrive()
+  } finally {
+    if (live) await stopLiveBrowser(evidence)
+  }
+}
+
+const liveBrowsersFile = '/tmp/race-pace-verify/live-browsers.json'
+const readLiveBrowsers = () => {
+  if (!existsSync(liveBrowsersFile)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(liveBrowsersFile, 'utf8'))
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+const writeLiveBrowsers = (entries) => {
+  mkdirSync('/tmp/race-pace-verify', { recursive: true })
+  writeFileSync(liveBrowsersFile, `${JSON.stringify(entries, null, 2)}\n`)
+}
+const rememberLiveBrowser = (pid, evidence) => {
+  const next = readLiveBrowsers().filter((entry) => entry.pid !== pid)
+  next.push({ pid, evidence })
+  writeLiveBrowsers(next)
+}
+const forgetLiveBrowser = (pid) => {
+  writeLiveBrowsers(readLiveBrowsers().filter((entry) => entry.pid !== pid))
 }
 
 const liveBrowser = { pid: null, socket: null }
@@ -708,7 +831,15 @@ const ensureLiveBrowser = async (evidence) => {
   mkdirSync(scratch, { recursive: true })
   const socketPath = join(scratch, 'browser.sock')
   const readyFile = join(scratch, 'browser.ready')
-  if (existsSync(readyFile) && existsSync(socketPath)) return socketPath
+  const pidFile = join(scratch, 'browser.pid')
+  if (existsSync(pidFile)) {
+    const existing = Number(readFileSync(pidFile, 'utf8').trim())
+    if (existing && alive(existing) && existsSync(readyFile) && existsSync(socketPath)) {
+      rememberLiveBrowser(existing, evidence)
+      return socketPath
+    }
+    await stopPid(existing)
+  }
   const pid = spawnLogged(process.execPath, [join(SKILL_DIR, 'scripts/browser-host.mjs')], REPO, join(scratch, 'browser.log'), {
     RACEPACE_REPO: REPO,
     RACEPACE_BROWSER_SOCKET: socketPath,
@@ -716,16 +847,34 @@ const ensureLiveBrowser = async (evidence) => {
   })
   liveBrowser.pid = pid
   liveBrowser.socket = socketPath
-  writeFileSync(join(scratch, 'browser.pid'), `${pid}\n`)
+  writeFileSync(pidFile, `${pid}\n`)
+  rememberLiveBrowser(pid, evidence)
   await waitFor('live browser host', async () => existsSync(readyFile), 30000)
   return socketPath
 }
 const stopLiveBrowser = async (evidence) => {
   const pidFile = join(evidence, 'live-browser', 'browser.pid')
-  if (existsSync(pidFile)) {
-    const pid = Number(readFileSync(pidFile, 'utf8').trim())
-    killGroup(pid)
+  const pids = new Set()
+  if (existsSync(pidFile)) pids.add(Number(readFileSync(pidFile, 'utf8').trim()))
+  if (liveBrowser.pid) pids.add(liveBrowser.pid)
+  for (const entry of readLiveBrowsers()) {
+    if (!evidence || entry.evidence === evidence) pids.add(entry.pid)
   }
+  for (const pid of pids) {
+    if (!pid) continue
+    try { await browserRpc(join(evidence, 'live-browser', 'browser.sock'), { cmd: 'close' }) } catch {}
+    await stopPid(pid)
+    forgetLiveBrowser(pid)
+  }
+  liveBrowser.pid = null
+  liveBrowser.socket = null
+}
+const stopRememberedLiveBrowsers = async () => {
+  for (const entry of readLiveBrowsers()) {
+    try { await browserRpc(join(entry.evidence, 'live-browser', 'browser.sock'), { cmd: 'close' }) } catch {}
+    await stopPid(entry.pid)
+  }
+  writeLiveBrowsers([])
 }
 
 const browserCmd = async () => {
@@ -763,6 +912,7 @@ const browserCmd = async () => {
 
 const cleanup = async () => {
   const id = runId()
+  await stopRememberedLiveBrowsers()
   if (!id) {
     console.log('Nothing to clean')
     return
@@ -773,15 +923,9 @@ const cleanup = async () => {
   if (existsSync(statePath(id))) state = JSON.parse(readFileSync(statePath(id), 'utf8'))
   if (state) {
     try { await browserRpc(state.socketPath, { cmd: 'close' }) } catch {}
-    killGroup(state.browserPid)
-    killGroup(state.webPid)
-    killGroup(state.apiPid)
-    await delay(500)
-    for (const pid of [state.browserPid, state.webPid, state.apiPid]) {
-      if (alive(pid)) {
-        try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch {} }
-      }
-    }
+    await stopPid(state.browserPid)
+    await stopPid(state.webPid)
+    await stopPid(state.apiPid)
   }
   if (existsSync(join(root, 'scratch'))) rmSync(join(root, 'scratch'), { recursive: true, force: true })
   if (readCurrent() === id && existsSync(currentFile)) rmSync(currentFile)
@@ -835,5 +979,6 @@ try {
   else if (cmd === 'tests') await tests()
   else usage()
 } catch (error) {
-  fail(error.stack || error.message || String(error))
+  if (!error?.alreadyReported) console.error(`FAIL ${error.stack || error.message || String(error)}`)
+  process.exit(1)
 }
