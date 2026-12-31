@@ -1,0 +1,839 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { createConnection } from 'node:net'
+import {
+  existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, openSync, closeSync, copyFileSync
+} from 'node:fs'
+import { createServer } from 'node:net'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
+const SKILL_DIR = resolve(SCRIPT_DIR, '..')
+const REPO = resolve(SKILL_DIR, '../../..')
+const LIVE_FRONT = 'https://race.mateuszkropidlowski.dev'
+const LIVE_API = 'https://race-pace-x8ms.onrender.com'
+const ITALY_SAMPLE = 46
+const ITALY_LAPS = 53
+const ITALY_DELTA = -2.5
+const AUS_SAMPLE = 48
+const AUS_LAPS = 57
+
+const args = process.argv.slice(2)
+const cmd = args[0]
+const flag = (name, fallback) => {
+  const i = args.indexOf(name)
+  if (i < 0) return fallback
+  const next = args[i + 1]
+  if (!next || next.startsWith('--')) return true
+  return next
+}
+const has = (name) => args.includes(name)
+
+const runId = () => process.env.RACEPACE_RUN_ID || readCurrent() || ''
+const runRoot = (id = runId()) => {
+  if (!id) fail('Set RACEPACE_RUN_ID or run launch first.')
+  return join('/tmp/race-pace-verify', id)
+}
+const currentFile = '/tmp/race-pace-verify/current'
+const readCurrent = () => (existsSync(currentFile) ? readFileSync(currentFile, 'utf8').trim() : '')
+const statePath = (id) => join(runRoot(id), 'scratch', 'state.json')
+const loadState = (id = runId()) => {
+  const path = statePath(id)
+  if (!existsSync(path)) fail(`No launch state at ${path}. Run control-race-pace launch.`)
+  return JSON.parse(readFileSync(path, 'utf8'))
+}
+const saveState = (state) => {
+  mkdirSync(dirname(statePath(state.runId)), { recursive: true })
+  writeFileSync(statePath(state.runId), `${JSON.stringify(state, null, 2)}\n`)
+}
+
+const fail = (message, extra) => {
+  console.error(`FAIL ${message}`)
+  if (extra) console.error(extra)
+  process.exit(1)
+}
+const pass = (message) => console.log(`PASS ${message}`)
+
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
+const gitSha = () => {
+  try {
+    return readFileSync(join(REPO, '.git/HEAD'), 'utf8').trim()
+  } catch {
+    return 'unknown'
+  }
+}
+const resolveSha = async () => {
+  const { execFileSync } = await import('node:child_process')
+  try {
+    return execFileSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  } catch {
+    return gitSha()
+  }
+}
+
+const which = (bin) => {
+  const paths = (process.env.PATH || '').split(':')
+  for (const dir of paths) {
+    const candidate = join(dir, bin)
+    if (existsSync(candidate)) return candidate
+  }
+  const home = join(process.env.HOME || '', '.dotnet', bin)
+  if (existsSync(home)) return home
+  return null
+}
+
+const fetchBuf = async (url, timeout = 30000) => {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeout), redirect: 'follow' })
+  const buf = Buffer.from(await response.arrayBuffer())
+  return { response, buf, text: buf.toString('utf8') }
+}
+const fetchJson = async (url, timeout = 30000) => {
+  const { response, text } = await fetchBuf(url, timeout)
+  if (!response.ok) throw new Error(`${url} HTTP ${response.status}`)
+  return JSON.parse(text)
+}
+
+const portFree = (port) => new Promise((resolveFree) => {
+  const server = createServer()
+  server.once('error', () => resolveFree(false))
+  server.listen(port, '127.0.0.1', () => server.close(() => resolveFree(true)))
+})
+const pickPort = async (start) => {
+  for (let port = start; port < start + 50; port++) {
+    if (await portFree(port)) return port
+  }
+  fail(`No free port near ${start}`)
+}
+
+const waitFor = async (label, fn, timeoutMs = 180000) => {
+  const start = Date.now()
+  let last = ''
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const value = await fn()
+      if (value) return value
+    } catch (error) {
+      last = String(error.message || error)
+    }
+    await delay(400)
+  }
+  fail(`${label} not ready`, last)
+}
+
+const killGroup = (pid) => {
+  if (!pid) return
+  try { process.kill(-pid, 'SIGTERM') } catch {
+    try { process.kill(pid, 'SIGTERM') } catch {}
+  }
+}
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true } catch { return false }
+}
+
+const schemaProps = (openapi, name) =>
+  Object.keys(openapi?.components?.schemas?.[name]?.properties || {}).sort()
+
+const frontSignals = (html, js, demo) => {
+  const assets = [...html.matchAll(/\/assets\/index-[A-Za-z0-9_-]+\.(?:js|css)/g)].map((m) => m[0])
+  const demoText = typeof demo === 'string' ? demo : JSON.stringify(demo)
+  return {
+    assets,
+    demoHasFinishStatus: demoText.includes('finishStatus'),
+    demoHasNeutralized: demoText.includes('neutralized'),
+    bundleHasFinishStatus: js.includes('finishStatus'),
+    bundleHasNeutralized: js.includes('neutralized'),
+    bundleHasToUpperCase: js.includes('toUpperCase')
+  }
+}
+
+const apiSignals = ({ openapi, italy, classification, australia }) => {
+  const compared = schemaProps(openapi, 'ComparedLap')
+  const driver = schemaProps(openapi, 'Driver')
+  const classified = schemaProps(openapi, 'ClassifiedDriver')
+  const compareDesc = openapi?.paths?.['/api/races/{id}/compare']?.get?.description || ''
+  const lap0 = italy?.driverA?.laps?.[0]
+  const mag = classification?.order?.find((row) => row.code === 'MAG')
+  const lap30 = australia?.driverA?.laps?.find((lap) => lap.lap === 30)
+  const lap31 = australia?.driverA?.laps?.find((lap) => lap.lap === 31)
+  return {
+    compared,
+    driver,
+    classified,
+    hasFinishStatus: driver.includes('finishStatus') && classified.includes('finishStatus')
+      && italy?.driverA?.finishStatus != null && mag?.finishStatus != null,
+    hasNeutralized: compared.includes('neutralized') && lap0 && Object.hasOwn(lap0, 'neutralized'),
+    catalogV2: Boolean(
+      compared.includes('neutralized')
+      && /safety-car|virtual-safety-car/i.test(compareDesc)
+      && lap30?.neutralized === 'vsc'
+      && lap31?.neutralized === 'vsc'
+      && australia?.sampleSize === AUS_SAMPLE
+    ),
+    compareDesc,
+    italySample: italy?.sampleSize,
+    italyDelta: italy?.deltaMs,
+    magStatus: mag?.finishStatus ?? null,
+    ausSample: australia?.sampleSize,
+    lap30,
+    lap31
+  }
+}
+
+const loadApiSide = async ({ apiUrl, fixtureDir }) => {
+  if (fixtureDir) {
+    const dir = resolve(fixtureDir)
+    return {
+      source: dir,
+      openapi: JSON.parse(readFileSync(join(dir, 'openapi.json'), 'utf8')),
+      italy: JSON.parse(readFileSync(join(dir, 'italy-compare.json'), 'utf8')),
+      classification: JSON.parse(readFileSync(join(dir, 'italy-classification.json'), 'utf8')),
+      australia: JSON.parse(readFileSync(join(dir, 'australia-compare.json'), 'utf8')),
+      health: 'fixture'
+    }
+  }
+  const health = await fetchBuf(`${apiUrl}/health`, 90000)
+  const openapi = await fetchJson(`${apiUrl}/openapi/v1.json`, 90000)
+  const italy = await fetchJson(`${apiUrl}/api/races/italy-2024/compare?driverA=16&driverB=81&filtered=true`, 90000)
+  const classification = await fetchJson(`${apiUrl}/api/races/italy-2024/classification`, 90000)
+  const australia = await fetchJson(`${apiUrl}/api/races/australia-2025/compare?driverA=16&driverB=81&filtered=true`, 90000)
+  return { source: apiUrl, openapi, italy, classification, australia, health: health.text.trim() }
+}
+
+const loadFrontSide = async ({ frontUrl, localDemoPath }) => {
+  const htmlRes = await fetchBuf(`${frontUrl.replace(/\/$/, '')}/`, 60000)
+  const html = htmlRes.text
+  const assets = [...html.matchAll(/\/assets\/index-[A-Za-z0-9_-]+\.js/g)].map((m) => m[0])
+  let js = ''
+  if (assets[0]) {
+    const jsRes = await fetchBuf(`${frontUrl.replace(/\/$/, '')}${assets[0]}`, 60000)
+    js = jsRes.text
+  }
+  const demoRes = await fetchBuf(`${frontUrl.replace(/\/$/, '')}/demo.json`, 60000)
+  const localDemo = existsSync(localDemoPath) ? readFileSync(localDemoPath) : null
+  return {
+    html,
+    js,
+    demoBuf: demoRes.buf,
+    demoHash: sha256(demoRes.buf),
+    localHash: localDemo ? sha256(localDemo) : null,
+    signals: frontSignals(html, js, demoRes.text)
+  }
+}
+
+const reportMismatch = async (opts) => {
+  const localDemoPath = join(REPO, 'src/Web/public/demo.json')
+  const localOpenapiNeed = {
+    ComparedLap: ['included', 'lap', 'neutralized', 'timeMs'],
+    Driver: ['code', 'color', 'finishStatus', 'name', 'number', 'team'],
+    ClassifiedDriver: ['code', 'color', 'finishStatus', 'gapMs', 'laps', 'name', 'number', 'position', 'team', 'timeMs']
+  }
+  const front = await loadFrontSide({ frontUrl: opts.frontUrl, localDemoPath })
+  const api = await loadApiSide({ apiUrl: opts.apiUrl, fixtureDir: opts.fixtureDir })
+  const apiSig = apiSignals(api)
+  const frontNew = front.signals.demoHasFinishStatus && front.signals.bundleHasFinishStatus
+  const apiNew = apiSig.hasFinishStatus && apiSig.hasNeutralized
+  const lines = []
+  const fails = []
+
+  const sha = await resolveSha()
+  lines.push(`commit ${sha}`)
+  lines.push(`front ${opts.frontUrl}`)
+  lines.push(`api ${api.source}`)
+  lines.push(`demo.json sha256 ${front.demoHash}`)
+  lines.push(`local demo.json sha256 ${front.localHash}`)
+  lines.push(`bundle assets ${front.signals.assets.join(' ') || '(none)'}`)
+  lines.push(`front finishStatus/neutralized ${front.signals.demoHasFinishStatus}/${front.signals.demoHasNeutralized} bundle ${front.signals.bundleHasFinishStatus}/${front.signals.bundleHasNeutralized}`)
+  lines.push(`OpenAPI ComparedLap ${apiSig.compared.join(',')}`)
+  lines.push(`OpenAPI Driver ${apiSig.driver.join(',')}`)
+  lines.push(`OpenAPI ClassifiedDriver ${apiSig.classified.join(',')}`)
+  lines.push(`compare description ${apiSig.compareDesc}`)
+  lines.push(`italy sampleSize ${apiSig.italySample} deltaMs ${apiSig.italyDelta}`)
+  lines.push(`MAG finishStatus ${apiSig.magStatus}`)
+  lines.push(`australia sampleSize ${apiSig.ausSample} lap30 ${JSON.stringify(apiSig.lap30)} lap31 ${JSON.stringify(apiSig.lap31)}`)
+
+  if (front.localHash && front.demoHash !== front.localHash && opts.compareLocalDemo) {
+    fails.push(`Pages demo.json ${front.demoHash} != local ${front.localHash}`)
+  }
+  if (opts.requireControls) {
+    if (apiSig.italySample !== ITALY_SAMPLE || apiSig.italyDelta !== ITALY_DELTA) {
+      fails.push(`Italy control changed: sampleSize ${apiSig.italySample} deltaMs ${apiSig.italyDelta} (want ${ITALY_SAMPLE} of ${ITALY_LAPS} and ${ITALY_DELTA})`)
+    }
+    if (api.classification?.order && apiSig.hasFinishStatus && apiSig.magStatus !== 'dsq') {
+      fails.push(`MAG finishStatus ${apiSig.magStatus} (want dsq)`)
+    }
+    if (apiNew && apiSig.ausSample !== AUS_SAMPLE) {
+      fails.push(`Australia Clean sample ${apiSig.ausSample} (want ${AUS_SAMPLE} of ${AUS_LAPS})`)
+    }
+  }
+
+  for (const [name, expected] of Object.entries(localOpenapiNeed)) {
+    const got = schemaProps(api.openapi, name)
+    if (expected.some((key) => !got.includes(key))) {
+      fails.push(`API OpenAPI ${name} missing ${expected.filter((key) => !got.includes(key)).join(',')} (got ${got.join(',') || 'none'})`)
+    }
+  }
+
+  if (frontNew && !apiNew) {
+    fails.push('frontend new + API old: Pages bundle/demo expect finishStatus and neutralized, API schema does not')
+    if (front.signals.bundleHasToUpperCase && !apiSig.hasFinishStatus) {
+      fails.push('implied toUpperCase crash: new frontend calls toUpperCase on finishStatus, and the API omitted that field')
+    }
+  } else if (!frontNew && apiNew) {
+    fails.push('frontend old + API new: API has finishStatus/neutralized but Pages bundle/demo do not.')
+  } else if (frontNew !== apiNew) {
+    fails.push('frontend/API schema mismatch')
+  }
+
+  if (!apiSig.hasFinishStatus) fails.push('API missing finishStatus on Driver/ClassifiedDriver or live responses')
+  if (!apiSig.hasNeutralized) fails.push('API missing neutralized on ComparedLap or compare laps')
+  if (opts.requireCatalogV2 && !apiSig.catalogV2) {
+    fails.push('API is not catalog v2 (need neutralized, SC/VSC compare text, Australia VSC laps 30-31, Clean 48 of 57)')
+  }
+
+  const evidenceDir = opts.evidenceDir
+  if (evidenceDir) {
+    mkdirSync(evidenceDir, { recursive: true })
+    writeFileSync(join(evidenceDir, 'mismatch.json'), `${JSON.stringify({ front: { hash: front.demoHash, localHash: front.localHash, signals: front.signals }, api: apiSig, fails }, null, 2)}\n`)
+    writeFileSync(join(evidenceDir, 'mismatch.txt'), `${lines.join('\n')}\n${fails.map((f) => `FAIL ${f}`).join('\n')}\n`)
+  }
+
+  console.log(lines.join('\n'))
+  if (fails.length) {
+    for (const item of fails) console.error(`FAIL ${item}`)
+    process.exit(1)
+  }
+  pass('frontend and API schemas match; control values hold')
+}
+
+const browserRpc = (socketPath, msg) => new Promise((resolveRpc, reject) => {
+  const socket = createConnection(socketPath)
+  let data = ''
+  socket.on('connect', () => socket.write(`${JSON.stringify(msg)}\n`))
+  socket.on('data', (chunk) => { data += chunk.toString('utf8') })
+  socket.on('end', () => {
+    try {
+      const parsed = JSON.parse(data.trim())
+      if (!parsed.ok) reject(new Error(parsed.error || 'browser command failed'))
+      else resolveRpc(parsed)
+    } catch (error) {
+      reject(error)
+    }
+  })
+  socket.on('error', reject)
+})
+
+const ensureDeps = async () => {
+  if (!existsSync(join(REPO, 'src/Web/node_modules/playwright'))) {
+    await runLogged('npm', ['ci'], join(REPO, 'src/Web'), join(runRoot(), 'scratch', 'npm-ci.log'))
+  }
+}
+
+const runLogged = (command, argv, cwd, logPath) => new Promise((resolveRun, reject) => {
+  mkdirSync(dirname(logPath), { recursive: true })
+  const out = openSync(logPath, 'a')
+  const child = spawn(command, argv, { cwd, stdio: ['ignore', out, out] })
+  child.on('exit', (code) => {
+    closeSync(out)
+    if (code === 0) resolveRun()
+    else reject(new Error(`${command} ${argv.join(' ')} exited ${code}; see ${logPath}`))
+  })
+})
+
+const spawnLogged = (command, argv, cwd, logPath, env) => {
+  mkdirSync(dirname(logPath), { recursive: true })
+  const out = openSync(logPath, 'a')
+  const child = spawn(command, argv, {
+    cwd,
+    env: { ...process.env, ...env },
+    detached: true,
+    stdio: ['ignore', out, out]
+  })
+  child.unref()
+  return child.pid
+}
+
+const launch = async () => {
+  const id = process.env.RACEPACE_RUN_ID || `run-${Date.now()}`
+  process.env.RACEPACE_RUN_ID = id
+  mkdirSync('/tmp/race-pace-verify', { recursive: true })
+  writeFileSync(currentFile, `${id}\n`)
+  const root = runRoot(id)
+  const scratch = join(root, 'scratch')
+  const evidence = process.env.RACEPACE_EVIDENCE || join(root, 'evidence')
+  mkdirSync(scratch, { recursive: true })
+  mkdirSync(evidence, { recursive: true })
+  if (existsSync(statePath(id))) fail(`Run ${id} is already launched. Cleanup first.`)
+
+  await ensureDeps()
+  const dotnet = which('dotnet')
+  if (!dotnet) fail('dotnet is not on PATH. Install the .NET 10 SDK.')
+
+  const apiPort = Number(process.env.RACEPACE_API_PORT) || await pickPort(15050)
+  const webPort = Number(process.env.RACEPACE_WEB_PORT) || await pickPort(15173)
+  if (!(await portFree(apiPort))) fail(`API port ${apiPort} is already taken. Refusing to share an instance.`)
+  if (!(await portFree(webPort))) fail(`Web port ${webPort} is already taken. Refusing to share an instance.`)
+
+  const apiUrl = `http://127.0.0.1:${apiPort}`
+  const webUrl = `http://127.0.0.1:${webPort}`
+  const apiLog = join(scratch, 'api.log')
+  const webLog = join(scratch, 'web.log')
+  const browserLog = join(scratch, 'browser.log')
+  const socketPath = join(scratch, 'browser.sock')
+  const readyFile = join(scratch, 'browser.ready')
+
+  console.log(`Building/starting API on ${apiUrl}`)
+  const apiPid = spawnLogged(dotnet, ['run', '--project', 'src/Api', '-c', 'Release', '--no-launch-profile'], REPO, apiLog, {
+    ASPNETCORE_ENVIRONMENT: 'Production',
+    ASPNETCORE_URLS: apiUrl,
+    Cors__AllowedOrigins__0: webUrl,
+    Cors__AllowedOrigins__1: `http://localhost:${webPort}`
+  })
+
+  await waitFor('API /health', async () => {
+    const { response, text } = await fetchBuf(`${apiUrl}/health`, 2000)
+    return response.ok && text.trim() === 'Healthy'
+  }, 180000)
+  await waitFor('API Italy control', async () => {
+    const italy = await fetchJson(`${apiUrl}/api/races/italy-2024/compare?driverA=16&driverB=81&filtered=true`, 5000)
+    return italy.sampleSize === ITALY_SAMPLE && italy.deltaMs === ITALY_DELTA && italy.driverA?.finishStatus
+  }, 30000)
+
+  console.log(`Starting dashboard on ${webUrl}`)
+  const webPid = spawnLogged('npm', ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(webPort), '--strictPort'], join(REPO, 'src/Web'), webLog, {
+    VITE_API_BASE_URL: apiUrl
+  })
+  await waitFor('Vite dashboard', async () => {
+    const { response, text } = await fetchBuf(webUrl, 2000)
+    return response.ok && text.includes('root')
+  }, 60000)
+
+  const browserPid = spawnLogged(process.execPath, [join(SKILL_DIR, 'scripts/browser-host.mjs')], REPO, browserLog, {
+    RACEPACE_REPO: REPO,
+    RACEPACE_BROWSER_SOCKET: socketPath,
+    RACEPACE_BROWSER_READY: readyFile
+  })
+  await waitFor('browser host', async () => existsSync(readyFile) && existsSync(socketPath), 30000)
+
+  const sha = await resolveSha()
+  const state = {
+    runId: id,
+    repo: REPO,
+    sha,
+    apiPort,
+    webPort,
+    apiUrl,
+    webUrl,
+    apiPid,
+    webPid,
+    browserPid,
+    socketPath,
+    evidenceDir: evidence,
+    scratchDir: scratch
+  }
+  saveState(state)
+  writeFileSync(join(evidence, 'launch.json'), `${JSON.stringify(state, null, 2)}\n`)
+  console.log(`READY run ${id}`)
+  console.log(`API ${apiUrl}`)
+  console.log(`WEB ${webUrl}`)
+  console.log(`EVIDENCE ${evidence}`)
+  console.log(`export RACEPACE_RUN_ID=${id}`)
+}
+
+const doctor = async () => {
+  const target = flag('--target', has('--live') ? 'live' : 'local')
+  const fixtureDir = flag('--api-fixture', null)
+  const evidenceDir = flag('--evidence', process.env.RACEPACE_EVIDENCE || (runId() ? join(runRoot(), 'evidence') : join('/tmp/race-pace-verify', 'doctor')))
+  mkdirSync(evidenceDir, { recursive: true })
+
+  if (fixtureDir || target === 'live' || has('--mismatch')) {
+    await reportMismatch({
+      frontUrl: flag('--front-url', LIVE_FRONT),
+      apiUrl: flag('--api-url', LIVE_API),
+      fixtureDir,
+      evidenceDir,
+      compareLocalDemo: !has('--skip-demo-hash'),
+      requireControls: !fixtureDir,
+      requireCatalogV2: !fixtureDir
+    })
+    if (fixtureDir) return
+    if (target === 'live' || has('--mismatch')) {
+      const socketPath = await ensureLiveBrowser(evidenceDir)
+      try {
+        await probeUiCrash(socketPath, flag('--front-url', LIVE_FRONT), evidenceDir, 'live')
+      } finally {
+        await stopLiveBrowser(evidenceDir)
+      }
+      return
+    }
+  }
+
+  const state = loadState()
+  if (!alive(state.apiPid) || !alive(state.webPid) || !alive(state.browserPid)) {
+    fail('Launched process is gone', JSON.stringify({ api: alive(state.apiPid), web: alive(state.webPid), browser: alive(state.browserPid) }))
+  }
+  const health = await fetchBuf(`${state.apiUrl}/health`)
+  if (health.text.trim() !== 'Healthy') fail(`API health ${health.text}`)
+  const italy = await fetchJson(`${state.apiUrl}/api/races/italy-2024/compare?driverA=16&driverB=81&filtered=true`)
+  if (italy.sampleSize !== ITALY_SAMPLE || italy.deltaMs !== ITALY_DELTA) {
+    fail(`Italy control ${italy.sampleSize} / ${italy.deltaMs}; never change 46 of 53 and -2.5`)
+  }
+  if (!italy.driverA?.finishStatus || !Object.hasOwn(italy.driverA.laps?.[0] || {}, 'neutralized')) {
+    fail('Local API is missing finishStatus or neutralized')
+  }
+  const classification = await fetchJson(`${state.apiUrl}/api/races/italy-2024/classification`)
+  const mag = classification.order.find((row) => row.code === 'MAG')
+  if (mag?.finishStatus !== 'dsq') fail(`Local MAG status ${mag?.finishStatus}`)
+  const australia = await fetchJson(`${state.apiUrl}/api/races/australia-2025/compare?driverA=16&driverB=81&filtered=true`)
+  const lap30 = australia.driverA.laps.find((lap) => lap.lap === 30)
+  const lap31 = australia.driverA.laps.find((lap) => lap.lap === 31)
+  if (australia.sampleSize !== AUS_SAMPLE || lap30?.neutralized !== 'vsc' || lap31?.neutralized !== 'vsc') {
+    fail(`Australia control sample ${australia.sampleSize} lap30 ${JSON.stringify(lap30)}`)
+  }
+  const web = await fetchBuf(state.webUrl)
+  if (!web.response.ok) fail(`Dashboard HTTP ${web.response.status}`)
+  await probeUiCrash(state.socketPath, state.webUrl, evidenceDir, 'local')
+  const sha = await resolveSha()
+  writeFileSync(join(evidenceDir, 'doctor-local.json'), `${JSON.stringify({ state, sha, italy: { sampleSize: italy.sampleSize, deltaMs: italy.deltaMs }, mag, australia: { sampleSize: australia.sampleSize, lap30, lap31 } }, null, 2)}\n`)
+  pass(`local instance ${state.webUrl} API ${state.apiUrl} sha ${sha}`)
+  pass('Italy 46 of 53 and -2.5 ms; MAG dsq; Australia VSC 30-31 and Clean 48 of 57')
+}
+
+const observedCrash = (errors) => errors.find((item) => /toUpperCase/.test(item))
+
+const probeUiCrash = async (socketPath, webUrl, evidenceDir, label) => {
+  await browserRpc(socketPath, { cmd: 'viewport', width: 1280, height: 800 })
+  await browserRpc(socketPath, { cmd: 'goto', url: `${webUrl.replace(/\/$/, '')}/?race=italy-2024&driverA=16&driverB=81` })
+  const started = Date.now()
+  let body = ''
+  let errors = []
+  let empty = false
+  while (Date.now() - started < 20000) {
+    const err = await browserRpc(socketPath, { cmd: 'errors' })
+    errors = err.errors
+    const crash = observedCrash(errors)
+    const root = await browserRpc(socketPath, { cmd: 'rootEmpty' })
+    empty = root.empty
+    const text = await browserRpc(socketPath, { cmd: 'text' })
+    body = text.text
+    if (crash) {
+      writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash, errors, empty, body: body.slice(0, 500) }, null, 2)}\n`)
+      fail(`observed toUpperCase crash on ${label} UI: ${crash}`)
+    }
+    if (body.includes('46 of 53 laps included') && !empty) {
+      writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash: null, errors, empty, settled: true }, null, 2)}\n`)
+      return
+    }
+    await delay(400)
+  }
+  writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash: null, errors, empty, body: body.slice(0, 800) }, null, 2)}\n`)
+  if (empty) fail(`${label} UI stayed empty after 20s; pageerrors: ${errors.join(' | ') || 'none'}`)
+  fail(`${label} UI did not settle on Italy 46 of 53 within 20s. Text: ${body.slice(0, 400)}`)
+}
+
+const driveTimeout = (live) => (live ? 90000 : 20000)
+
+const sawDriveText = async (socketPath, text, timeout, feature, width) => {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    const err = await browserRpc(socketPath, { cmd: 'errors' })
+    const crash = observedCrash(err.errors)
+    if (crash) fail(`${feature} at ${width}px: observed toUpperCase crash: ${crash}`)
+    const root = await browserRpc(socketPath, { cmd: 'rootEmpty' })
+    if (root.empty && Date.now() - started > 3000) {
+      fail(`${feature} at ${width}px: UI root stayed empty. pageerrors: ${err.errors.join(' | ') || 'none'}`)
+    }
+    const body = await browserRpc(socketPath, { cmd: 'text' })
+    if (body.text.includes(text)) return body.text
+    await delay(300)
+  }
+  return null
+}
+
+const waitDriveText = async (socketPath, text, timeout, feature, width) => {
+  const found = await sawDriveText(socketPath, text, timeout, feature, width)
+  if (found) return found
+  const err = await browserRpc(socketPath, { cmd: 'errors' })
+  const body = await browserRpc(socketPath, { cmd: 'text' })
+  fail(
+    `${feature} at ${width}px: timed out after ${timeout}ms waiting for "${text}".`,
+    `pageerrors: ${err.errors.join(' | ') || 'none'}\nvisible: ${body.text.slice(0, 500)}`
+  )
+}
+
+const capture = async (socketPath, evidence, feature, slug, width) => {
+  const label = width === 360 ? 'mobile' : 'desktop'
+  const file = join(evidence, `${feature}-${slug}-${label}.png`)
+  const aria = join(evidence, `${feature}-${slug}-${label}.aria.txt`)
+  await browserRpc(socketPath, { cmd: 'screenshot', path: file, fullPage: true })
+  await browserRpc(socketPath, { cmd: 'snapshot', path: aria })
+  return file
+}
+
+const drive = async () => {
+  const feature = args[1]
+  if (!feature) fail('Usage: control-race-pace drive <feature-id>')
+  const live = has('--live')
+  const state = live ? null : loadState()
+  const webUrl = flag('--url', live ? LIVE_FRONT : state.webUrl)
+  const evidence = flag('--evidence', live ? (process.env.RACEPACE_EVIDENCE || join('/tmp/race-pace-verify', 'live-evidence')) : state.evidenceDir)
+  mkdirSync(evidence, { recursive: true })
+  const socketPath = live ? await ensureLiveBrowser(evidence) : state.socketPath
+  const timeout = driveTimeout(live)
+  const origin = webUrl.replace(/\/$/, '')
+  const files = []
+
+  const openView = async (path, wait, width, height, mustInclude = []) => {
+    await browserRpc(socketPath, { cmd: 'viewport', width, height })
+    await browserRpc(socketPath, { cmd: 'goto', url: `${origin}${path}` })
+    const text = await waitDriveText(socketPath, wait, timeout, feature, width)
+    for (const snippet of mustInclude) {
+      if (!text.includes(snippet)) fail(`${feature} missing "${snippet}" at ${width}px`, text.slice(0, 800))
+    }
+    return text
+  }
+
+  if (feature === 'italy-default' || feature === 'classification-finish-status') {
+    const path = '/?race=italy-2024&driverA=16&driverB=81'
+    const must = feature === 'italy-default'
+      ? ['46 of 53 laps included', 'LEC', 'PIA', '0.0025s']
+      : ['46 of 53 laps included', 'DSQ']
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await openView(path, '46 of 53 laps included', width, height, must)
+      if (feature === 'classification-finish-status') {
+        await browserRpc(socketPath, { cmd: 'scroll', role: 'row', name: 'Magnussen' })
+        const body = await browserRpc(socketPath, { cmd: 'text' })
+        if (!body.text.includes('DSQ')) fail(`MAG DSQ not visible at ${width}px`)
+      }
+      files.push(await capture(socketPath, evidence, feature, feature === 'italy-default' ? 'italy' : 'italy-classification', width))
+    }
+  } else if (feature === 'australia-vsc') {
+    const path = '/?race=australia-2025&driverA=16&driverB=81'
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await openView(path, '48 of 57 laps included', width, height, ['48 of 57 laps included', '2 SC/VSC laps'])
+      await browserRpc(socketPath, { cmd: 'click', text: 'Lap data', exact: true })
+      await waitDriveText(socketPath, 'Excluded · VSC', 8000, feature, width)
+      await browserRpc(socketPath, { cmd: 'revealLapTable', name: 'Lap 30' })
+      const body = await browserRpc(socketPath, { cmd: 'text' })
+      if (!body.text.includes('Excluded · VSC')) fail(`${feature} at ${width}px: Lap data is open but Excluded · VSC is missing`)
+      if (!/Lap 30/.test(body.text) || !/Lap 31/.test(body.text)) {
+        fail(`${feature} at ${width}px: Lap 30/31 rows are not visible after opening Lap data`)
+      }
+      files.push(await capture(socketPath, evidence, feature, 'australia-vsc', width))
+    }
+  } else if (feature === 'race-selection-share') {
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await openView('/', '46 of 53 laps included', width, height)
+      await browserRpc(socketPath, { cmd: 'click', role: 'combobox', name: 'Race' })
+      await browserRpc(socketPath, { cmd: 'click', role: 'option', name: 'Australian Grand Prix 2025', exact: true })
+      await waitDriveText(socketPath, '48 of 57 laps included', timeout, feature, width)
+      await browserRpc(socketPath, { cmd: 'click', role: 'button', name: 'Share view' })
+      let shareUrl = ''
+      if (await sawDriveText(socketPath, 'Copied', 4000, feature, width)) {
+        const clip = await browserRpc(socketPath, { cmd: 'clipboard' })
+        shareUrl = clip.text
+      } else {
+        const manual = await browserRpc(socketPath, { cmd: 'count', label: 'Copy view URL' })
+        if (!manual.count) fail(`${feature} at ${width}px: Share view did not copy a URL or show Copy view URL`)
+        const field = await browserRpc(socketPath, { cmd: 'inputValue', label: 'Copy view URL' })
+        shareUrl = field.value
+      }
+      for (const key of ['race=australia-2025', 'driverA=', 'driverB=', 'from=', 'to=', 'filtered=']) {
+        if (!shareUrl.includes(key)) fail(`${feature} at ${width}px: share URL missing ${key}: ${shareUrl}`)
+      }
+      writeFileSync(join(evidence, `${feature}-${width === 360 ? 'mobile' : 'desktop'}-url.txt`), `${shareUrl}\n`)
+      await browserRpc(socketPath, { cmd: 'goto', url: `${origin}/?race=italy-2024&driverA=16&driverB=81` })
+      await waitDriveText(socketPath, '46 of 53 laps included', timeout, feature, width)
+      await browserRpc(socketPath, { cmd: 'goto', url: shareUrl })
+      await waitDriveText(socketPath, '48 of 57 laps included', timeout, feature, width)
+      const restored = await browserRpc(socketPath, { cmd: 'text' })
+      if (!restored.text.includes('Australian Grand Prix 2025')) {
+        fail(`${feature} at ${width}px: opening the share URL did not restore Australia 2025`)
+      }
+      files.push(await capture(socketPath, evidence, feature, 'share-restored', width))
+    }
+  } else if (feature === 'saved-example') {
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await browserRpc(socketPath, { cmd: 'viewport', width, height })
+      await browserRpc(socketPath, { cmd: 'goto', url: `${origin}/` })
+      const first = await browserRpc(socketPath, { cmd: 'text' })
+      writeFileSync(
+        join(evidence, `${feature}-${width === 360 ? 'mobile' : 'desktop'}-first-paint.txt`),
+        `${first.text.slice(0, 1000)}\n`
+      )
+      const started = Date.now()
+      let settled = ''
+      while (Date.now() - started < timeout) {
+        const err = await browserRpc(socketPath, { cmd: 'errors' })
+        const crash = observedCrash(err.errors)
+        if (crash) fail(`${feature} at ${width}px: observed toUpperCase crash: ${crash}`)
+        const body = await browserRpc(socketPath, { cmd: 'text' })
+        settled = body.text
+        if (
+          settled.includes('46 of 53 laps included')
+          && !settled.includes('Saved example')
+          && !settled.includes('API unavailable')
+          && !settled.includes('Connecting to API')
+        ) break
+        await delay(300)
+      }
+      if (
+        !settled.includes('46 of 53 laps included')
+        || settled.includes('Saved example')
+        || settled.includes('API unavailable')
+        || settled.includes('Connecting to API')
+      ) {
+        fail(
+          `${feature} at ${width}px: timed out after ${timeout}ms waiting for live Italy data without the saved-example banner.`,
+          settled.slice(0, 500)
+        )
+      }
+      files.push(await capture(socketPath, evidence, feature, 'settled', width))
+    }
+  } else {
+    fail(`Unknown feature ${feature}. See features/README.md`)
+  }
+
+  writeFileSync(join(evidence, `${feature}-drive.json`), `${JSON.stringify({ feature, webUrl, files, live }, null, 2)}\n`)
+  pass(`drove ${feature}`)
+  for (const file of files) console.log(`EVIDENCE ${file}`)
+  if (live) await stopLiveBrowser(evidence)
+}
+
+const liveBrowser = { pid: null, socket: null }
+const ensureLiveBrowser = async (evidence) => {
+  const scratch = join(evidence, 'live-browser')
+  mkdirSync(scratch, { recursive: true })
+  const socketPath = join(scratch, 'browser.sock')
+  const readyFile = join(scratch, 'browser.ready')
+  if (existsSync(readyFile) && existsSync(socketPath)) return socketPath
+  const pid = spawnLogged(process.execPath, [join(SKILL_DIR, 'scripts/browser-host.mjs')], REPO, join(scratch, 'browser.log'), {
+    RACEPACE_REPO: REPO,
+    RACEPACE_BROWSER_SOCKET: socketPath,
+    RACEPACE_BROWSER_READY: readyFile
+  })
+  liveBrowser.pid = pid
+  liveBrowser.socket = socketPath
+  writeFileSync(join(scratch, 'browser.pid'), `${pid}\n`)
+  await waitFor('live browser host', async () => existsSync(readyFile), 30000)
+  return socketPath
+}
+const stopLiveBrowser = async (evidence) => {
+  const pidFile = join(evidence, 'live-browser', 'browser.pid')
+  if (existsSync(pidFile)) {
+    const pid = Number(readFileSync(pidFile, 'utf8').trim())
+    killGroup(pid)
+  }
+}
+
+const browserCmd = async () => {
+  const live = has('--live')
+  const state = live ? null : loadState()
+  const evidence = live ? (process.env.RACEPACE_EVIDENCE || join('/tmp/race-pace-verify', 'live-evidence')) : state.evidenceDir
+  const socketPath = live ? await ensureLiveBrowser(evidence) : state.socketPath
+  const sub = args[1]
+  const msg = { cmd: sub }
+  if (flag('--url')) msg.url = flag('--url')
+  if (flag('--role')) msg.role = flag('--role')
+  if (flag('--name')) msg.name = flag('--name')
+  if (flag('--label')) msg.label = flag('--label')
+  if (flag('--text')) msg.text = flag('--text')
+  if (flag('--value')) msg.value = flag('--value')
+  if (flag('--key')) msg.key = flag('--key')
+  if (flag('--path')) msg.path = resolve(flag('--path'))
+  if (flag('--width')) msg.width = flag('--width')
+  if (flag('--height')) msg.height = flag('--height')
+  if (has('--exact')) msg.exact = true
+  if (sub === 'viewport') msg.cmd = 'viewport'
+  if (sub === 'goto') msg.cmd = 'goto'
+  if (sub === 'click') msg.cmd = 'click'
+  if (sub === 'fill') msg.cmd = 'fill'
+  if (sub === 'press') msg.cmd = 'press'
+  if (sub === 'wait') { msg.cmd = 'waitText'; msg.text = flag('--text') }
+  if (sub === 'screenshot') msg.cmd = 'screenshot'
+  if (sub === 'snapshot') msg.cmd = 'snapshot'
+  if (sub === 'text') msg.cmd = 'text'
+  if (sub === 'errors') msg.cmd = 'errors'
+  if (sub === 'scroll') msg.cmd = 'scroll'
+  const result = await browserRpc(socketPath, msg)
+  console.log(JSON.stringify(result, null, 2))
+}
+
+const cleanup = async () => {
+  const id = runId()
+  if (!id) {
+    console.log('Nothing to clean')
+    return
+  }
+  const root = runRoot(id)
+  const evidence = process.env.RACEPACE_EVIDENCE || join(root, 'evidence')
+  let state = null
+  if (existsSync(statePath(id))) state = JSON.parse(readFileSync(statePath(id), 'utf8'))
+  if (state) {
+    try { await browserRpc(state.socketPath, { cmd: 'close' }) } catch {}
+    killGroup(state.browserPid)
+    killGroup(state.webPid)
+    killGroup(state.apiPid)
+    await delay(500)
+    for (const pid of [state.browserPid, state.webPid, state.apiPid]) {
+      if (alive(pid)) {
+        try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch {} }
+      }
+    }
+  }
+  if (existsSync(join(root, 'scratch'))) rmSync(join(root, 'scratch'), { recursive: true, force: true })
+  if (readCurrent() === id && existsSync(currentFile)) rmSync(currentFile)
+  if (!existsSync(evidence)) fail(`Cleanup removed evidence at ${evidence}`)
+  console.log(`CLEANED run ${id}`)
+  console.log(`EVIDENCE retained at ${evidence}`)
+}
+
+const tests = async () => {
+  const { execFileSync } = await import('node:child_process')
+  const env = { ...process.env, PATH: `${join(process.env.HOME || '', '.dotnet')}:${process.env.PATH}` }
+  const run = (command, argv, cwd = REPO) => {
+    console.log(`$ ${command} ${argv.join(' ')}`)
+    execFileSync(command, argv, { cwd, stdio: 'inherit', env })
+  }
+  run('node', ['--test', 'tools/Import/import.test.mjs', 'src/Web/api-origin.test.mjs'])
+  run(which('dotnet') || 'dotnet', ['test', 'RacePace.slnx', '-c', 'Release'])
+  run('npm', ['run', 'build'], join(REPO, 'src/Web'))
+  run('npx', ['playwright', 'install', 'chromium'], join(REPO, 'src/Web'))
+  run('npm', ['test'], join(REPO, 'src/Web'))
+  pass('local tests')
+}
+
+const usage = () => {
+  console.log(`control-race-pace launch
+control-race-pace doctor [--target local|live] [--live] [--api-fixture DIR] [--front-url URL] [--api-url URL]
+control-race-pace mismatch [--api-fixture DIR] [--front-url URL] [--api-url URL]
+control-race-pace drive <italy-default|classification-finish-status|australia-vsc|race-selection-share|saved-example> [--live]
+control-race-pace browser <goto|click|fill|press|wait|screenshot|snapshot|text|errors|viewport|scroll> ...
+control-race-pace cleanup
+control-race-pace tests`)
+}
+
+try {
+  if (cmd === 'launch') await launch()
+  else if (cmd === 'doctor') await doctor()
+  else if (cmd === 'mismatch') {
+    args.push('--mismatch')
+    await reportMismatch({
+      frontUrl: flag('--front-url', LIVE_FRONT),
+      apiUrl: flag('--api-url', LIVE_API),
+      fixtureDir: flag('--api-fixture', null),
+      evidenceDir: flag('--evidence', process.env.RACEPACE_EVIDENCE || join('/tmp/race-pace-verify', 'mismatch')),
+      compareLocalDemo: !flag('--api-fixture', null),
+      requireControls: !flag('--api-fixture', null),
+      requireCatalogV2: !flag('--api-fixture', null)
+    })
+  } else if (cmd === 'drive') await drive()
+  else if (cmd === 'browser') await browserCmd()
+  else if (cmd === 'cleanup') await cleanup()
+  else if (cmd === 'tests') await tests()
+  else usage()
+} catch (error) {
+  fail(error.stack || error.message || String(error))
+}
