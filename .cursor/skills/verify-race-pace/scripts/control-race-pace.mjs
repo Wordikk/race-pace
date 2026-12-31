@@ -53,7 +53,9 @@ const saveState = (state) => {
 const fail = (message, extra) => {
   console.error(`FAIL ${message}`)
   if (extra) console.error(extra)
-  process.exit(1)
+  const error = new Error(message)
+  error.alreadyReported = true
+  throw error
 }
 const pass = (message) => console.log(`PASS ${message}`)
 
@@ -572,6 +574,81 @@ const capture = async (socketPath, evidence, feature, slug, width) => {
   return file
 }
 
+const decimalSeconds = (ms) => (ms / 1000).toFixed(Number.isInteger(ms) ? 3 : 4)
+const formatLapTime = (ms) =>
+  ms === null || ms === undefined
+    ? '—'
+    : `${Math.floor(ms / 60000)}:${ms % 60000 < 10000 ? '0' : ''}${decimalSeconds(ms % 60000)}`
+const formatLapTimeChange = (ms) => {
+  const rounded = Math.round(ms * 10) / 10
+  if (rounded === 0) return '0 ms/lap'
+  return `${rounded > 0 ? '+' : '−'}${Math.abs(rounded)} ms/lap`
+}
+const medianMs = (times) => {
+  if (!times.length) return null
+  const sorted = [...times].sort((left, right) => left - right)
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2
+}
+const lapTimeChangeMs = (laps) => {
+  if (laps.length < 3) return null
+  const count = laps.length
+  const meanLap = laps.reduce((sum, lap) => sum + lap.lap, 0) / count
+  const meanTime = laps.reduce((sum, lap) => sum + lap.timeMs, 0) / count
+  let numerator = 0
+  let denominator = 0
+  for (const lap of laps) {
+    numerator += (lap.lap - meanLap) * (lap.timeMs - meanTime)
+    denominator += (lap.lap - meanLap) ** 2
+  }
+  return denominator === 0 ? null : numerator / denominator
+}
+const italyStintExpectations = (comparison) => {
+  if (comparison.sampleSize !== ITALY_SAMPLE || comparison.deltaMs !== ITALY_DELTA) {
+    fail(
+      `Italy control drifted before stint checks: sampleSize=${comparison.sampleSize} deltaMs=${comparison.deltaMs}`
+    )
+  }
+  const rows = []
+  for (const [code, series] of [
+    ['LEC', comparison.driverA],
+    ['PIA', comparison.driverB]
+  ]) {
+    for (const stint of series.stints) {
+      const included = series.laps.filter(
+        (lap) => lap.included && lap.timeMs !== null && lap.lap >= stint.from && lap.lap <= stint.to
+      )
+      const median = medianMs(included.map((lap) => lap.timeMs))
+      const change = lapTimeChangeMs(included)
+      rows.push({
+        code,
+        from: stint.from,
+        to: stint.to,
+        button: `Laps ${stint.from}–${stint.to} ${code}`,
+        medianLabel: formatLapTime(median),
+        changeLabel: change === null ? '—' : formatLapTimeChange(change)
+      })
+    }
+  }
+  return rows
+}
+const assertItalyStintRows = (text, rows, width, phase) => {
+  for (const row of rows) {
+    if (!text.includes(row.button)) {
+      fail(`stint-analysis at ${width}px (${phase}): missing button "${row.button}"`, text.slice(0, 800))
+    }
+    const pattern = new RegExp(
+      `${row.button.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+${row.medianLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+${row.changeLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
+    )
+    if (!pattern.test(text)) {
+      fail(
+        `stint-analysis at ${width}px (${phase}): row ${row.button} must show ${row.medianLabel} and ${row.changeLabel}`,
+        text.slice(0, 1200)
+      )
+    }
+  }
+  if (/degradation/i.test(text)) fail(`stint-analysis at ${width}px (${phase}): stint copy must not say degradation`)
+}
+
 const drive = async () => {
   const feature = args[1]
   if (!feature) fail('Usage: control-race-pace drive <feature-id>')
@@ -580,10 +657,13 @@ const drive = async () => {
   const webUrl = flag('--url', live ? LIVE_FRONT : state.webUrl)
   const evidence = flag('--evidence', live ? (process.env.RACEPACE_EVIDENCE || join('/tmp/race-pace-verify', 'live-evidence')) : state.evidenceDir)
   mkdirSync(evidence, { recursive: true })
-  const socketPath = live ? await ensureLiveBrowser(evidence) : state.socketPath
   const timeout = driveTimeout(live)
   const origin = webUrl.replace(/\/$/, '')
   const files = []
+  let socketPath = null
+
+  const runDrive = async () => {
+  socketPath = live ? await ensureLiveBrowser(evidence) : state.socketPath
 
   const openView = async (path, wait, width, height, mustInclude = []) => {
     await browserRpc(socketPath, { cmd: 'viewport', width, height })
@@ -694,17 +774,29 @@ const drive = async () => {
     }
   } else if (feature === 'stint-analysis') {
     const path = '/?race=italy-2024&driverA=16&driverB=81'
-    // Heading uses CSS uppercase, so body text shows STINT ANALYSIS.
-    const must = [
-      'STINT ANALYSIS',
-      'Laps 1–24 LEC',
-      'Laps 25–53 LEC',
-      'Laps 1–16 PIA',
-      'Laps 17–34 PIA',
-      'Laps 35–53 PIA',
-      '1:24.4285',
-      '+12.5 ms/lap'
-    ]
+    const apiUrl = (live ? flag('--api-url', LIVE_API) : state.apiUrl).replace(/\/$/, '')
+    const comparison = await fetchJson(
+      `${apiUrl}/api/races/italy-2024/compare?driverA=16&driverB=81&from=1&to=53&filtered=true`,
+      live ? 90000 : 15000
+    )
+    let expectedRows = italyStintExpectations(comparison)
+    if (expectedRows.length !== 5) {
+      fail(`stint-analysis: expected 5 Italy stints from API, got ${expectedRows.length}`)
+    }
+    const fault = flag('--fault', null)
+    if (fault === 'pia-median') {
+      const row = expectedRows.find((item) => item.code === 'PIA' && item.from === 35)
+      row.medianLabel = formatLapTime(82586.5 + 1000)
+    } else if (fault === 'pia-trend') {
+      const row = expectedRows.find((item) => item.code === 'PIA' && item.from === 35)
+      row.changeLabel = formatLapTimeChange(2.1878224974200204 + 99.9)
+    } else if (fault === 'garbled-time') {
+      const row = expectedRows.find((item) => item.code === 'LEC' && item.from === 1)
+      row.medianLabel = '9:59.999'
+    } else if (fault && fault !== 'first-lap') {
+      fail(`Unknown --fault ${fault}. Use pia-median|pia-trend|garbled-time|first-lap`)
+    }
+    const tableTimeout = live ? 8000 : 5000
     for (const [width, height] of [[1280, 800], [360, 800]]) {
       await browserRpc(socketPath, { cmd: 'viewport', width, height })
       await browserRpc(socketPath, { cmd: 'goto', url: `${origin}${path}` })
@@ -719,7 +811,6 @@ const drive = async () => {
         text = body.text
         if (
           text.includes('46 of 53 laps included')
-          && text.includes('STINT ANALYSIS')
           && !text.includes('Saved example')
           && !text.includes('API unavailable')
           && !text.includes('Connecting to API')
@@ -728,20 +819,28 @@ const drive = async () => {
       }
       if (
         !text.includes('46 of 53 laps included')
-        || !text.includes('STINT ANALYSIS')
         || text.includes('Saved example')
         || text.includes('API unavailable')
         || text.includes('Connecting to API')
       ) {
         fail(
-          `${feature} at ${width}px: timed out after ${timeout}ms waiting for live Italy stint analysis.`,
+          `${feature} at ${width}px: timed out after ${timeout}ms waiting for live Italy data.`,
           text.slice(0, 800)
         )
       }
-      for (const snippet of must) {
-        if (!text.includes(snippet)) fail(`${feature} missing "${snippet}" at ${width}px`, text.slice(0, 800))
+      // Fail fast when the stint table is absent (especially --live against an old frontend).
+      const tableStarted = Date.now()
+      while (Date.now() - tableStarted < tableTimeout && !text.includes('STINT ANALYSIS')) {
+        await delay(250)
+        const body = await browserRpc(socketPath, { cmd: 'text' })
+        text = body.text
       }
-      if (/degradation/i.test(text)) fail(`${feature} at ${width}px: stint copy must not say degradation`)
+      if (!text.includes('STINT ANALYSIS')) {
+        fail(
+          `${feature} at ${width}px: Stint analysis table is missing on this frontend (no STINT ANALYSIS heading after ${tableTimeout}ms).`
+        )
+      }
+      assertItalyStintRows(text, expectedRows, width, 'full race')
       files.push(await capture(socketPath, evidence, feature, 'italy-full', width))
       await browserRpc(socketPath, { cmd: 'click', role: 'button', name: 'Laps 25–53 LEC', exact: true })
       await waitDriveText(socketPath, '26 of 29 laps included', timeout, feature, width)
@@ -750,12 +849,20 @@ const drive = async () => {
       if (!pageUrl.url.includes('from=25') || !pageUrl.url.includes('to=53')) {
         fail(`${feature} at ${width}px: URL missing from=25&to=53 after stint click: ${pageUrl.url}`)
       }
-      for (const snippet of ['1:24.4285', '+12.5 ms/lap', 'Laps 1–24 LEC', 'Laps 17–34 PIA']) {
-        if (!selected.text.includes(snippet)) {
-          fail(`${feature} at ${width}px: stint stats changed after range cut; missing "${snippet}"`, selected.text.slice(0, 800))
-        }
+      const firstLap = await browserRpc(socketPath, { cmd: 'comboboxLabel', name: 'First lap' })
+      const lastLap = await browserRpc(socketPath, { cmd: 'comboboxLabel', name: 'Last lap' })
+      const wantFirst = fault === 'first-lap' ? 'First lap, 3' : 'First lap, 25'
+      if (firstLap.label !== wantFirst) {
+        fail(
+          `${feature} at ${width}px: First lap combobox is "${firstLap.label}" (want "${wantFirst}")`
+        )
       }
-      if (/degradation/i.test(selected.text)) fail(`${feature} at ${width}px: stint copy must not say degradation`)
+      if (lastLap.label !== 'Last lap, 53') {
+        fail(
+          `${feature} at ${width}px: Last lap combobox is "${lastLap.label}" (want "Last lap, 53")`
+        )
+      }
+      assertItalyStintRows(selected.text, expectedRows, width, 'after range cut')
       files.push(await capture(socketPath, evidence, feature, 'italy-selected', width))
     }
   } else {
@@ -765,7 +872,13 @@ const drive = async () => {
   writeFileSync(join(evidence, `${feature}-drive.json`), `${JSON.stringify({ feature, webUrl, files, live }, null, 2)}\n`)
   pass(`drove ${feature}`)
   for (const file of files) console.log(`EVIDENCE ${file}`)
-  if (live) await stopLiveBrowser(evidence)
+  }
+
+  try {
+    await runDrive()
+  } finally {
+    if (live) await stopLiveBrowser(evidence)
+  }
 }
 
 const liveBrowser = { pid: null, socket: null }
@@ -787,10 +900,28 @@ const ensureLiveBrowser = async (evidence) => {
   return socketPath
 }
 const stopLiveBrowser = async (evidence) => {
-  const pidFile = join(evidence, 'live-browser', 'browser.pid')
-  if (existsSync(pidFile)) {
-    const pid = Number(readFileSync(pidFile, 'utf8').trim())
+  if (!evidence) return
+  const scratch = join(evidence, 'live-browser')
+  const pidFile = join(scratch, 'browser.pid')
+  const socketPath = join(scratch, 'browser.sock')
+  const pids = new Set()
+  if (existsSync(pidFile)) pids.add(Number(readFileSync(pidFile, 'utf8').trim()))
+  if (liveBrowser.pid) pids.add(liveBrowser.pid)
+  if (existsSync(socketPath)) {
+    try { await browserRpc(socketPath, { cmd: 'close' }) } catch {}
+  }
+  for (const pid of pids) {
+    if (!pid) continue
     killGroup(pid)
+    await delay(200)
+    if (alive(pid)) {
+      try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch {} }
+    }
+  }
+  liveBrowser.pid = null
+  liveBrowser.socket = null
+  if (existsSync(pidFile)) {
+    try { rmSync(pidFile) } catch {}
   }
 }
 
@@ -835,6 +966,8 @@ const cleanup = async () => {
   }
   const root = runRoot(id)
   const evidence = process.env.RACEPACE_EVIDENCE || join(root, 'evidence')
+  // Close a live drive browser scoped to this run's evidence before removing scratch.
+  await stopLiveBrowser(evidence)
   let state = null
   if (existsSync(statePath(id))) state = JSON.parse(readFileSync(statePath(id), 'utf8'))
   if (state) {
@@ -901,5 +1034,6 @@ try {
   else if (cmd === 'tests') await tests()
   else usage()
 } catch (error) {
-  fail(error.stack || error.message || String(error))
+  if (!error?.alreadyReported) console.error(`FAIL ${error.stack || error.message || String(error)}`)
+  process.exit(1)
 }

@@ -26,17 +26,26 @@ Preconditions:
 - `control-race-pace doctor --target local` reported Italy 46 / −2.5.
 - The dashboard build includes Stint analysis (PR #12 or later).
 
-- **Open Italy.** Run `control-race-pace browser viewport --width 1280 --height 800` and `control-race-pace browser goto --url "$WEB/?race=italy-2024&driverA=16&driverB=81"`. Wait until `46 of 53 laps included` is present and `Saved example` / `Connecting to API…` are gone. The saved example also shows 46 of 53, so that banner must clear before scoring the table.
-- **Find the table.** Wait for body text `STINT ANALYSIS` (CSS uppercases the heading) and `Laps 1–24 LEC`. Body text also includes `Laps 25–53 LEC`, `Laps 1–16 PIA`, `Laps 17–34 PIA`, `Laps 35–53 PIA`, LEC first-stint median `1:24.4285`, and `+12.5 ms/lap`. The region accessible name remains `Stint analysis`. It must not include `degradation`.
-- **Select a stint.** Run `control-race-pace browser click --role button --name "Laps 25–53 LEC" --exact`. Wait for `26 of 29 laps included`. The URL contains `from=25` and `to=53`. First lap shows 25 and Last lap shows 53. The LEC first-stint median `1:24.4285` and `+12.5 ms/lap` remain.
-- **Mapped drive.** Run `control-race-pace drive stint-analysis`. Desktop and mobile each capture the full-race table, then the selected LEC 25–53 state.
-- **Proof.** Screenshots and ARIA show `Stint analysis`, the five Italy stint buttons, and after the click a From–To of 25–53 with unchanged full-race stint figures.
-- **Short stint and failed fetch.** Do not treat the live drive as proof of those paths. Cover them with Playwright: a short Unknown stint shows `—` for lap-time change, and a mocked failed full-race compare leaves Pace summary visible with `Stint stats unavailable.`
+Mapped drive: `control-race-pace drive stint-analysis` (optional `--live`). Desktop 1280×800 and mobile 360×800. Exact checks:
+
+1. **API oracle.** Fetch `GET /api/races/italy-2024/compare?driverA=16&driverB=81&from=1&to=53&filtered=true`. Require `sampleSize` 46 and `deltaMs` −2.5. For each of the five stints (LEC 1–24, LEC 25–53, PIA 1–16, PIA 17–34, PIA 35–53), compute median of included laps and OLS lap-time change with the same rules as the dashboard (`—` when fewer than three included laps). Format times and `±N.N ms/lap` like the UI (Unicode minus `−`).
+2. **Settle Italy.** Open `/?race=italy-2024&driverA=16&driverB=81`. Wait until `46 of 53 laps included` is present and `Saved example` / `Connecting to API…` / `API unavailable` are gone.
+3. **Table present.** Within 5s locally or 8s with `--live`, body text must include `STINT ANALYSIS`. If that heading is missing, exit 1 immediately with `Stint analysis table is missing on this frontend` (do not burn the full 90s live timeout).
+4. **Full-race rows.** For every expected stint, body text must contain the button label and the same line’s median and ms/lap labels from the API oracle (for example `Laps 1–24 LEC` then `1:24.4285` then `+12.5 ms/lap`). Copy must not include `degradation`. Screenshot + ARIA as `italy-full`.
+5. **Select LEC 25–53.** Click button `Laps 25–53 LEC`. Wait for `26 of 29 laps included`.
+6. **Range fields and URL.** URL must include `from=25` and `to=53`. Combobox accessible names must be exactly `First lap, 25` and `Last lap, 53` (not URL alone).
+7. **Stable after cut.** Re-check all five stint rows against the same API oracle labels. Medians and trends must not change after the range cut. Screenshot + ARIA as `italy-selected`.
+8. **Cleanup.** A failed or finished `--live` drive always stops its run-scoped live browser in `finally`, so `control-race-pace cleanup` is not left with an orphan host.
+
+- **Short stint and failed fetch.** Not part of this drive. Cover them with Playwright: a short Unknown stint shows `—` for lap-time change, and a mocked failed full-race compare leaves Pace summary visible with `Stint stats unavailable.`
 
 ## Gotchas
 
 - Italy 46 of 53 and −2.5 ms stay frozen. Stint selection changes the comparison sample; that must not change the default control before the click.
-- Stint medians and lap-time change come from a second full-race compare with the same Clean laps flag. Cutting From–To must not rewrite those cells.
+- Stint medians and lap-time change come from a second full-race compare with the same Clean laps flag. Cutting From–To must not rewrite those cells. The drive proves that by comparing UI rows to the full-race API oracle both before and after the cut.
+- Checking only the share URL is not enough: First lap / Last lap combobox labels can disagree with `from`/`to` in the query.
+- Heading CSS uppercases to `STINT ANALYSIS` in body text; the region accessible name remains `Stint analysis`.
 - Wording is lap-time change / ms/lap. Any “degradation” copy fails this feature.
 - DNS drivers show `No stints · Did not start`. Australia VSC changes included laps inside a stint when Clean laps toggles; prove that under Australia VSC plus this table, not only on Italy.
 - A failed extra fetch must not flip the whole page to `API unavailable.`
+- With `--live`, an old Pages bundle without the table must fail fast; the drive still closes its live browser.
