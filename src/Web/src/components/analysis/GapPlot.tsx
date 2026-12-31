@@ -1,6 +1,8 @@
 import type { Comparison } from '../../data'
+import { FinishMark } from './FinishMark'
 import { lapPosition, type Cursor } from './cursor'
 import { gapTrace, signedSeconds } from './gap'
+import { retirementLap } from './laps'
 import { NeutralizationBands } from './NeutralizationBands'
 import { Scrubber } from './Scrubber'
 
@@ -8,8 +10,9 @@ export const GapPlot = ({
   value,
   source,
   lap,
-  select
-}: Cursor & { source: Comparison }) => {
+  select,
+  fullRace
+}: Cursor & { source: Comparison; fullRace?: Comparison }) => {
   const trace = gapTrace(source.driverA, source.driverB, value.from, value.to)
   const dns = [value.driverA, value.driverB].find((driver) => driver.finishStatus === 'dns')
   const gaps = trace.points.map((point) => point.gapMs)
@@ -84,6 +87,21 @@ export const GapPlot = ({
             ))}
           </div>
         )}
+        {[value.driverA, value.driverB].map((driver) => {
+          const last = retirementLap(driver, value, fullRace)
+          const point = last && trace.points.find((item) => item.lap === last.lap)
+          if (!last || !point) return null
+          return (
+            <FinishMark
+              key={`finish-${driver.number}`}
+              status={driver.finishStatus}
+              lap={last.lap}
+              code={driver.code}
+              x={lapPosition(last.lap, value)}
+              y={y(point.gapMs)}
+            />
+          )
+        })}
         {!trace.points.length && (
           <p className="absolute inset-0 grid place-items-center px-4 text-center text-sm text-muted">{empty}</p>
         )}
