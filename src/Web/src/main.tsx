@@ -34,7 +34,9 @@ const App = () => {
     missing,
     ready,
     stale,
-    gapSource
+    gapSource,
+    fullRace,
+    fullRaceFailed
   } = dashboard
   const reserve = !comparison && !failed && !empty
   const openDefault = () =>
@@ -162,6 +164,9 @@ const App = () => {
                   <Analysis
                     key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}-${comparison.from}-${comparison.to}-${comparison.filtered}`}
                     value={comparison}
+                    fullRace={fullRace}
+                    fullRaceFailed={fullRaceFailed}
+                    onSelectStint={(from, to) => dashboard.navigate({ from, to })}
                     chart={selection.chart}
                     gapSource={gapSource}
                     onChart={(chart) => dashboard.navigate({ chart })}

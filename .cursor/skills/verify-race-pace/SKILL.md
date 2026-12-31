@@ -102,6 +102,7 @@ Local drive uses the instance from Launch. Pass `--live` only for read-only prod
 control-race-pace drive italy-default
 control-race-pace drive classification-finish-status
 control-race-pace drive australia-vsc
+control-race-pace drive stint-analysis
 control-race-pace drive gap-chart
 control-race-pace drive italy-default --live
 ```
@@ -122,7 +123,7 @@ Race combobox accessible name is `Race, Italian Grand Prix 2024` (label plus cur
 
 Wait for result text (`46 of 53 laps included`, `48 of 57 laps included`) and for `Saved example` / `Connecting to API…` / `API unavailable` to disappear before asserting live numbers. Local drives fail within 20s with the missing text, pageerrors, and visible body snippet. `--live` allows up to 90s for a waking Render API, but still fails immediately on an observed `toUpperCase` pageerror or an empty `#root`.
 
-Each drive starts with a clean browser error log, so an error from an earlier drive cannot fail the next one. `drive australia-vsc` opens Lap data on **each** viewport before the screenshot, so desktop and mobile evidence both show `Excluded · VSC` for laps 30–31. `drive race-selection-share` selects Australian Grand Prix 2025, Driver A Norris, and first lap 5, then asserts the share URL is exactly `race=australia-2025`, `driverA=4`, `driverB=81`, `from=5`, `to=57`, and `filtered=true` before opening that URL and confirming the same view returns. `drive saved-example` captures settled desktop and mobile views.
+Each drive starts with a clean browser error log, so an error from an earlier drive cannot fail the next one. `drive australia-vsc` opens Lap data on **each** viewport before the screenshot, so desktop and mobile evidence both show `Excluded · VSC` for laps 30–31. `drive stint-analysis` fetches the Italy full-race compare as an oracle, asserts all five LEC/PIA stint medians and ms/lap trends in the UI, clicks `Laps 25–53 LEC`, checks URL plus First/Last lap comboboxes, and re-asserts the same five rows after the cut. With `--live`, a missing stint table fails within seconds and the live browser still closes. Short-stint and failed-fetch paths stay in Playwright mocks. `drive gap-chart` opens Italy with `chart=gap` and captures the Gap view on desktop and mobile. `drive race-selection-share` selects Australian Grand Prix 2025, Driver A Norris, and first lap 5, then asserts the share URL is exactly `race=australia-2025`, `driverA=4`, `driverB=81`, `from=5`, `to=57`, and `filtered=true` before opening that URL and confirming the same view returns. `drive saved-example` captures settled desktop and mobile views.
 
 Existing Playwright coverage lives in `src/Web/tests/`. Use it as a regression net, not as a substitute for this skill's launch/doctor/evidence loop.
 
