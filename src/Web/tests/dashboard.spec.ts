@@ -7,9 +7,9 @@ const races: Race[] = [
   { id: 'britain-2024', name: 'British Grand Prix', year: 2024, totalLaps: 52, source: 'openf1' }
 ]
 const drivers = [
-  { number: 16, code: 'LEC', name: 'Charles Leclerc', color: '#f44354', team: 'Ferrari' },
-  { number: 81, code: 'PIA', name: 'Oscar Piastri', color: '#ff8700', team: 'McLaren' },
-  { number: 4, code: 'NOR', name: 'Lando Norris', color: '#ff8700', team: 'McLaren' }
+  { number: 16, code: 'LEC', name: 'Charles Leclerc', color: '#f44354', team: 'Ferrari', finishStatus: 'finished' as const },
+  { number: 81, code: 'PIA', name: 'Oscar Piastri', color: '#ff8700', team: 'McLaren', finishStatus: 'finished' as const },
+  { number: 4, code: 'NOR', name: 'Lando Norris', color: '#ff8700', team: 'McLaren', finishStatus: 'dnf' as const }
 ]
 const comparison = (race: Race, params: URLSearchParams): Comparison => {
   const from = Number(params.get('from') || 1)
@@ -18,10 +18,11 @@ const comparison = (race: Race, params: URLSearchParams): Comparison => {
   const series = (number: number): Series => {
     const laps = Array.from({ length: to - from + 1 }, (_, i) => {
       const lap = from + i
-      const included = lap !== 12 && (!filtered || ![1, 20, 21].includes(lap))
+      const neutralized = race.id === 'britain-2024' && (lap === 30 || lap === 31) ? ('vsc' as const) : null
+      const included = lap !== 12 && (!filtered || (![1, 20, 21].includes(lap) && !neutralized))
       const timeMs =
         lap === 12 && number === 16 ? null : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
-      return { lap, included, timeMs }
+      return { lap, included, timeMs, neutralized }
     })
     const times = laps
       .flatMap((item) => (item.included && item.timeMs !== null ? [item.timeMs] : []))
@@ -60,7 +61,7 @@ const classification = (race: Race): Classification => ({
   order: [
     { ...drivers[1], position: 1, laps: race.totalLaps, timeMs: 4450000, gapMs: 0 },
     { ...drivers[0], position: 2, laps: race.totalLaps, timeMs: 4452100, gapMs: 2100 },
-    { ...drivers[2], position: 3, laps: race.totalLaps - 2, timeMs: null, gapMs: null }
+    { ...drivers[2], position: 3, laps: race.totalLaps - 2, timeMs: null, gapMs: null, finishStatus: 'dnf' }
   ]
 })
 
@@ -97,6 +98,7 @@ test('saved comparison works while API wakes and is removed on selection change'
   await expect(page.getByText(/Saved example/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('Oscar Piastri')
   await expect(page.getByText('Simulated order, not the race result.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('DNF')
   await expect(page.getByText('Synthetic data')).toBeVisible()
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
   const card = page.getByRole('region', { name: 'Race classification' })
@@ -150,6 +152,26 @@ test('syncs keyboard cursor, pit markers and accessible table', async ({ page })
   await page.getByRole('button', { name: 'Lap 12', exact: true }).press('Enter')
   await expect(chart).toHaveValue('12')
   await expect(page.getByRole('row', { name: /Lap 12/ })).toContainText('Excluded')
+  await expect(page.locator('[data-neutralization]')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('marks virtual safety car laps with a band, table text and hollow markers', async ({ page }) => {
+  await mock(page)
+  await choose(page, 'Race', 'British Grand Prix 2024')
+  await expect(page.locator('[data-neutralization="vsc"]').first()).toBeVisible()
+  await expect(page.getByText('VSC').first()).toBeVisible()
+  await expect(page.locator('[data-marker="hollow"]').first()).toBeVisible()
+  await page.getByText('Lap data', { exact: true }).click()
+  await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Excluded · VSC')
+  await page.getByRole('button', { name: 'Lap 30', exact: true }).click()
+  await expect(page.locator('span.min-w-28')).toHaveText('Excluded · VSC')
+  await page.getByText('Clean laps', { exact: true }).click()
+  await expect(page.locator('[data-marker="hollow"]')).toHaveCount(0)
+  await page.getByText('Lap data', { exact: true }).click()
+  await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Included · VSC')
+  await page.getByRole('button', { name: 'Lap 30', exact: true }).click()
+  await expect(page.locator('span.min-w-28')).toHaveText('VSC')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 

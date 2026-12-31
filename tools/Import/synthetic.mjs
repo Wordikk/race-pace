@@ -1,13 +1,21 @@
 import { catalog, roster } from './events.mjs'
 
-// Invented pace, distances and strategies. Short runs exercise retirement handling.
+// Invented pace, distances, strategies and finish statuses. Short runs exercise retirement handling.
 const scenarios = {
-  'italy-2024': { pace: 84200, shortRuns: { 22: 9 } },
+  'italy-2024': { pace: 84200, shortRuns: { 22: 9 }, statuses: { 20: 'dsq' } },
   'britain-2024': { pace: 90600, shortRuns: { 10: 0, 63: 32 } },
   'abu-dhabi-2024': { pace: 89400, shortRuns: { 11: 1, 30: 54, 43: 24, 77: 29 } },
   'australia-2025': { pace: 81200, shortRuns: { 18: 44 } },
   'belgium-2026': { pace: 106800, shortRuns: { 23: 18 } },
   'sao-paulo-2026': { pace: 73200, shortRuns: { 77: 40 } }
+}
+
+const finishStatus = (event, number, distance) => {
+  const assigned = scenarios[event.id].statuses?.[number]
+  if (assigned) return assigned
+  if (distance === 0) return 'dns'
+  if (distance < event.totalLaps) return 'dnf'
+  return 'finished'
 }
 
 const simulate = (event, driver, index) => {
@@ -37,18 +45,20 @@ const simulate = (event, driver, index) => {
       const pitLoss = lap === to && to < distance ? 4600 : lap === from ? (lap === 1 ? 5800 : 15600) : 0
       const weather = compound === 'INTERMEDIATE' ? 12100 : 0
       const base = pace + index * 93 - lap * 57 + offset * 78
-      const timeMs = base + weather + pitLoss + seed % 851 - 425
+      const vsc = event.id === 'australia-2025' && (lap === 30 || lap === 31) ? 12000 + seed % 6001 : 0
+      const timeMs = base + weather + pitLoss + seed % 851 - 425 + vsc
       return { lap, timeMs: event.year === 2024 && number === 24 && lap === 7 ? null : timeMs }
     })
   )
-  return { ...driver, laps, stints, pits }
+  return { ...driver, finishStatus: finishStatus(event, number, distance), laps, stints, pits }
 }
 
 export const synthetic = () => ({
-  version: 1,
+  version: 2,
   races: catalog.map(({ key, seed, ...race }) => ({
     ...race,
     source: 'synthetic',
+    neutralizations: race.id === 'australia-2025' ? [{ kind: 'vsc', from: 30, to: 31 }] : [],
     drivers: roster(race).map((driver, index) => simulate({ ...race, key, seed }, driver, index))
   }))
 })

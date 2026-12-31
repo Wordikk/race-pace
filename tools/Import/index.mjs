@@ -15,10 +15,12 @@ for (const race of data.races) {
   console.log(race.id, {
     drivers: race.drivers.length, laps: laps.length, stints: stints.length, pits: pits.length,
     shortRuns: race.drivers.filter(d => d.laps.length < race.totalLaps).map(d => `${d.code}:${d.laps.length}`),
+    finish: race.drivers.filter(d => d.finishStatus !== 'finished').map(d => `${d.code}:${d.finishStatus}`),
     missingTimes: laps.filter(l => l.timeMs === null).length,
     missingCompounds: stints.filter(s => s.compound === null).length,
     missingLane: pits.filter(p => p.laneMs === null).length,
-    missingStop: pits.filter(p => p.stopMs === null).length
+    missingStop: pits.filter(p => p.stopMs === null).length,
+    neutralizations: race.neutralizations
   })
 }
 const dir = new URL(real ? '../../data/local/' : '../../data/', import.meta.url)
