@@ -692,6 +692,72 @@ const drive = async () => {
       }
       files.push(await capture(socketPath, evidence, feature, 'settled', width))
     }
+  } else if (feature === 'stint-analysis') {
+    const path = '/?race=italy-2024&driverA=16&driverB=81'
+    // Heading uses CSS uppercase, so body text shows STINT ANALYSIS.
+    const must = [
+      'STINT ANALYSIS',
+      'Laps 1–24 LEC',
+      'Laps 25–53 LEC',
+      'Laps 1–16 PIA',
+      'Laps 17–34 PIA',
+      'Laps 35–53 PIA',
+      '1:24.4285',
+      '+12.5 ms/lap'
+    ]
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await browserRpc(socketPath, { cmd: 'viewport', width, height })
+      await browserRpc(socketPath, { cmd: 'goto', url: `${origin}${path}` })
+      // Saved example also shows 46 of 53; wait until live data drops that banner.
+      const started = Date.now()
+      let text = ''
+      while (Date.now() - started < timeout) {
+        const err = await browserRpc(socketPath, { cmd: 'errors' })
+        const crash = observedCrash(err.errors)
+        if (crash) fail(`${feature} at ${width}px: observed toUpperCase crash: ${crash}`)
+        const body = await browserRpc(socketPath, { cmd: 'text' })
+        text = body.text
+        if (
+          text.includes('46 of 53 laps included')
+          && text.includes('STINT ANALYSIS')
+          && !text.includes('Saved example')
+          && !text.includes('API unavailable')
+          && !text.includes('Connecting to API')
+        ) break
+        await delay(300)
+      }
+      if (
+        !text.includes('46 of 53 laps included')
+        || !text.includes('STINT ANALYSIS')
+        || text.includes('Saved example')
+        || text.includes('API unavailable')
+        || text.includes('Connecting to API')
+      ) {
+        fail(
+          `${feature} at ${width}px: timed out after ${timeout}ms waiting for live Italy stint analysis.`,
+          text.slice(0, 800)
+        )
+      }
+      for (const snippet of must) {
+        if (!text.includes(snippet)) fail(`${feature} missing "${snippet}" at ${width}px`, text.slice(0, 800))
+      }
+      if (/degradation/i.test(text)) fail(`${feature} at ${width}px: stint copy must not say degradation`)
+      files.push(await capture(socketPath, evidence, feature, 'italy-full', width))
+      await browserRpc(socketPath, { cmd: 'click', role: 'button', name: 'Laps 25–53 LEC', exact: true })
+      await waitDriveText(socketPath, '26 of 29 laps included', timeout, feature, width)
+      const selected = await browserRpc(socketPath, { cmd: 'text' })
+      const pageUrl = await browserRpc(socketPath, { cmd: 'url' })
+      if (!pageUrl.url.includes('from=25') || !pageUrl.url.includes('to=53')) {
+        fail(`${feature} at ${width}px: URL missing from=25&to=53 after stint click: ${pageUrl.url}`)
+      }
+      for (const snippet of ['1:24.4285', '+12.5 ms/lap', 'Laps 1–24 LEC', 'Laps 17–34 PIA']) {
+        if (!selected.text.includes(snippet)) {
+          fail(`${feature} at ${width}px: stint stats changed after range cut; missing "${snippet}"`, selected.text.slice(0, 800))
+        }
+      }
+      if (/degradation/i.test(selected.text)) fail(`${feature} at ${width}px: stint copy must not say degradation`)
+      files.push(await capture(socketPath, evidence, feature, 'italy-selected', width))
+    }
   } else {
     fail(`Unknown feature ${feature}. See features/README.md`)
   }
@@ -809,7 +875,7 @@ const usage = () => {
   console.log(`control-race-pace launch
 control-race-pace doctor [--target local|live] [--live] [--api-fixture DIR] [--front-url URL] [--api-url URL]
 control-race-pace mismatch [--api-fixture DIR] [--front-url URL] [--api-url URL]
-control-race-pace drive <italy-default|classification-finish-status|australia-vsc|race-selection-share|saved-example> [--live]
+control-race-pace drive <italy-default|classification-finish-status|australia-vsc|stint-analysis|race-selection-share|saved-example> [--live]
 control-race-pace browser <goto|click|fill|press|wait|screenshot|snapshot|text|errors|viewport|scroll> ...
 control-race-pace cleanup
 control-race-pace tests`)

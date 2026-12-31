@@ -48,5 +48,6 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Italy default comparison](./italy-default.md) covers the landing LEC–PIA view, 46 of 53 Clean laps, and −2.5 ms.
 - [Classification finish status](./classification-finish-status.md) covers DNF/DSQ labels, MAG DSQ, and picking a driver from the table.
 - [Australia VSC and Clean laps](./australia-vsc.md) covers illustrative VSC on laps 30–31 and Clean 48 of 57.
+- [Stint analysis](./stint-analysis.md) covers the per-stint table under Tyre strategy, Italy LEC/PIA stint ranges, range selection, and stable full-race stint stats.
 - [Race selection and share](./race-selection-share.md) covers the race list, driver pickers, and restoring a shared URL.
 - [Saved example while the API wakes](./saved-example.md) covers the demo preview, API failure, and Retry.

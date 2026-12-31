@@ -102,6 +102,7 @@ Local drive uses the instance from Launch. Pass `--live` only for read-only prod
 control-race-pace drive italy-default
 control-race-pace drive classification-finish-status
 control-race-pace drive australia-vsc
+control-race-pace drive stint-analysis
 control-race-pace drive italy-default --live
 ```
 
@@ -121,7 +122,7 @@ Race combobox accessible name is `Race, Italian Grand Prix 2024` (label plus cur
 
 Wait for result text (`46 of 53 laps included`, `48 of 57 laps included`) and for `Saved example` / `Connecting to API…` / `API unavailable` to disappear before asserting live numbers. Local drives fail within 20s with the missing text, pageerrors, and visible body snippet. `--live` allows up to 90s for a waking Render API, but still fails immediately on an observed `toUpperCase` pageerror or an empty `#root`.
 
-`drive australia-vsc` opens Lap data on **each** viewport before the screenshot, so desktop and mobile evidence both show `Excluded · VSC` for laps 30–31. `drive race-selection-share` copies the share URL, checks `race`/`driverA`/`driverB`/`from`/`to`/`filtered`, then opens that URL and confirms the Australia view returns. `drive saved-example` captures settled desktop and mobile views.
+`drive australia-vsc` opens Lap data on **each** viewport before the screenshot, so desktop and mobile evidence both show `Excluded · VSC` for laps 30–31. `drive stint-analysis` opens Italy LEC–PIA, checks the five stint buttons and LEC first-stint median `1:24.4285`, clicks `Laps 25–53 LEC`, asserts `from=25`/`to=53` and unchanged stint figures, then screenshots desktop and mobile. Short-stint and failed-fetch paths stay in Playwright mocks. `drive race-selection-share` copies the share URL, checks `race`/`driverA`/`driverB`/`from`/`to`/`filtered`, then opens that URL and confirms the Australia view returns. `drive saved-example` captures settled desktop and mobile views.
 
 Existing Playwright coverage lives in `src/Web/tests/`. Use it as a regression net, not as a substitute for this skill's launch/doctor/evidence loop.
 
