@@ -10,11 +10,25 @@ An independent project by [Mateusz Kropidłowski](https://mateuszkropidlowski.de
 - API: [race-pace-x8ms.onrender.com](https://race-pace-x8ms.onrender.com/) ([OpenAPI](https://race-pace-x8ms.onrender.com/openapi/v1.json))
 - Default comparison: [Italy 2024 · Leclerc vs Piastri](https://race.mateuszkropidlowski.dev/?race=italy-2024&driverA=16&driverB=81)
 
-The dashboard shows a saved synthetic example while the free API wakes. Public data is `source: synthetic` only. Export image writes a 1200-wide PNG sized to the comparison content, named `race-pace-<race>-<driverA>-<driverB>-laps-<from>-<to>.png`.
+On the first visit the dashboard shows a saved synthetic example while the free API wakes. After live data has loaded, returning to Italy keeps the previous race on screen until the live comparison is ready. Public data is `source: synthetic` only. Export image writes a 1200-wide PNG sized to the comparison content, named `race-pace-<race>-<driverA>-<driverB>-laps-<from>-<to>.png`.
+
+Lap times, Italy 2024 Leclerc vs Piastri:
 
 | Desktop | Mobile |
 | --- | --- |
 | ![Desktop comparison view](docs/screenshots/desktop.png) | ![Mobile comparison view](docs/screenshots/mobile.png) |
+
+Gap chart from lap 1:
+
+| Desktop | Mobile |
+| --- | --- |
+| ![Desktop gap chart](docs/screenshots/desktop-gap.png) | ![Mobile gap chart](docs/screenshots/mobile-gap.png) |
+
+Stint analysis:
+
+| Desktop | Mobile |
+| --- | --- |
+| ![Desktop stint analysis](docs/screenshots/desktop-stints.png) | ![Mobile stint analysis](docs/screenshots/mobile-stints.png) |
 
 ## First version
 
@@ -24,10 +38,11 @@ The dashboard shows a saved synthetic example while the free API wakes. Public d
 - A Gap chart of the running sum of Driver A minus Driver B lap times from lap 1, including pits and safety-car laps. The selected range only limits what is shown. The line stops after the first missing lap time.
 - A classification ordered by laps completed, then total time. The leader shows the race time, drivers on the same lap count show the gap, and a shorter run shows the laps behind. Drivers marked DNF, DNS or DSQ show that status instead. Click a driver to set Driver A or Driver B. A stopwatch marks the fastest total. On the public demo that order is simulated, not the official result.
 - Changing race keeps the selected pair by driver code, because numbers change between seasons (VER is 1 in 2024 and 3 in 2026, NOR is 4 and 1). Clean laps and the Lap times or Gap view stay as set. The lap range resets to the full race. If a driver is not in the new race, the dashboard says so. Existing links that use driver numbers still open the same pair.
+- While the next race loads, the previous comparison stays on screen, dimmed, so the layout does not jump. The race picker updates at once. Export stays disabled until the new comparison is ready.
 - A collapsed “Same pair in other races” list that loads only when expanded, shows each race’s median delta, and opens that race from a row.
 - A shareable link that restores the selected race, drivers, lap range and Gap chart.
 - An Export image button that downloads a PNG of the current comparison: race, drivers, lap range, medians, lap counts, tyre strategy and the synthetic-data label.
-- An ASP.NET Core API and a React dashboard, with a prepared comparison shown before the API wakes up.
+- An ASP.NET Core API and a React dashboard. The saved example appears only on the first API wake. After live data has loaded, a return to Italy holds the last live view.
 
 ## Run locally
 
@@ -57,6 +72,8 @@ Both medians use the same lap numbers within the inclusive range. A missing time
 Publish historical timings only after the rights are settled. Until then the public demo stays synthetic and the OpenF1 export stays on the local machine. The OpenF1 licence and Formula 1's timing guidelines leave the historical races in a professional portfolio unresolved.
 
 Replay the race in 2D, lap by lap, with a slider or play. Highlight Driver A and Driver B, and show pits, safety-car and virtual-safety-car periods, and finish status. Place each car from cumulative lap times as the gap to the leader or a fraction of a lap, not from GPS, and label that position as estimated. Track outlines could come from the unofficial bacinger/f1-circuits GeoJSON, which is MIT-licensed and needs attribution; the author notes that the initial data came from a Google My Maps map. The public demo stays synthetic. Keep the view in 2D: lap-level data would not show more in 3D.
+
+Dynamic UI translation (i18n).
 
 ## Verification and deployment
 
