@@ -60,9 +60,28 @@ type Selection = {
   to: number
   filtered: boolean
 }
+type CarriedPair = { race: string; driverA?: string; driverB?: string }
 
-const api = `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5050').replace(/\/$/, '')}/api/races`
+export const racesApi = `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5050').replace(/\/$/, '')}/api/races`
 export const initialRace = 'italy-2024'
+export const defaultDrivers = { driverA: 16, driverB: 81 }
+
+const numericId = (value: string) => /^\d+$/.test(value)
+
+export const driverCode = (drivers: Driver[] | undefined, number: number | undefined) =>
+  drivers?.find((driver) => driver.number === number)?.code
+
+export const absentCodes = (drivers: Driver[], codes: (string | undefined)[]) =>
+  codes.flatMap((code) => (code && !drivers.some((driver) => driver.code === code) ? [code] : []))
+
+export const missingPairMessage = (codes: string[]) => {
+  if (!codes.length) return ''
+  if (codes.length === 1) return `${codes[0]} is not in this race.`
+  return `${codes.slice(0, -1).join(', ')} and ${codes[codes.length - 1]} are not in this race.`
+}
+
+export const raceLabel = (item: { name: string; year: number }) =>
+  item.name.includes(String(item.year)) ? item.name : `${item.name} ${item.year}`
 
 // Key results by URL so a selection never renders the previous request's data.
 const useResource = <T>(url: string | undefined, attempt: number): { data?: T; failed?: boolean } => {
@@ -96,10 +115,23 @@ const useResource = <T>(url: string | undefined, attempt: number): { data?: T; f
 const queryFor = (selection: Selection) =>
   new URLSearchParams(Object.entries(selection).map(([key, value]) => [key, String(value)]))
 
+const matchDriver = (drivers: Driver[] | undefined, raw: string | null, preferred: number, exclude?: number) => {
+  const options = drivers?.filter((driver) => driver.number !== exclude)
+  if (!options) return undefined
+  if (raw && numericId(raw)) return options.find((driver) => driver.number === Number(raw))?.number ?? options[0]?.number
+  if (raw) {
+    const code = raw.toUpperCase()
+    return options.find((driver) => driver.code === code)?.number ?? options[0]?.number
+  }
+  return options.find((driver) => driver.number === preferred)?.number ?? options[0]?.number
+}
+
 export const useComparison = () => {
   const [search, setSearch] = useState(location.search)
   const [attempt, setAttempt] = useState(0)
+  const [missing, setMissing] = useState<string[]>([])
   const retained = useRef<Comparison>(undefined)
+  const carried = useRef<CarriedPair>(undefined)
   useEffect(() => {
     const handleBack = () => setSearch(location.search)
     window.addEventListener('popstate', handleBack)
@@ -109,22 +141,17 @@ export const useComparison = () => {
   const params = new URLSearchParams(search)
   const raceId = params.get('race') || initialRace
   const saved = useResource<Demo>('/demo.json', 0).data
-  const catalog = useResource<Race[]>(api, attempt)
+  const catalog = useResource<Race[]>(racesApi, attempt)
   const races = catalog.data ?? saved?.races
   const race = races?.find((item) => item.id === raceId)
   const known = Boolean(race)
-  const path = `${api}/${encodeURIComponent(raceId)}`
+  const path = `${racesApi}/${encodeURIComponent(raceId)}`
   const roster = useResource<Driver[]>(known ? `${path}/drivers` : undefined, attempt)
   const demo =
     saved?.comparison.race.id === raceId && saved.comparison.race.source === race?.source ? saved : undefined
   const drivers = roster.data ?? demo?.drivers
-  const choose = (key: string, preferred: number, exclude?: number) => {
-    const options = drivers?.filter((driver) => driver.number !== exclude)
-    const requested = Number(params.get(key) || preferred)
-    return options?.find((driver) => driver.number === requested)?.number ?? options?.[0]?.number
-  }
-  const driverA = choose('driverA', 16)
-  const driverB = choose('driverB', 81, driverA)
+  const driverA = matchDriver(drivers, params.get('driverA'), defaultDrivers.driverA)
+  const driverB = matchDriver(drivers, params.get('driverB'), defaultDrivers.driverB, driverA)
   const lap = (key: string, fallback: number) => {
     const value = Number(params.get(key))
     return Number.isInteger(value) && value > 0 && value <= (race?.totalLaps ?? 0) ? value : fallback
@@ -177,12 +204,63 @@ export const useComparison = () => {
   const failed = Boolean(catalog.failed || (known && (roster.failed || result.failed || (result.data && !live))))
   const settled = Boolean(catalog.data || catalog.failed)
   const empty = settled && Boolean(races && (!race || (drivers && drivers.length < 2)))
+
+  useEffect(() => {
+    const pending = carried.current
+    if (!pending || pending.race !== raceId) {
+      if (pending && pending.race !== raceId) {
+        carried.current = undefined
+        setMissing([])
+      }
+      return
+    }
+    if (!drivers) return
+    setMissing(absentCodes(drivers, [pending.driverA, pending.driverB]))
+  }, [drivers, raceId])
+
+  useEffect(() => {
+    if (!selection) return
+    const rawA = params.get('driverA')
+    const rawB = params.get('driverB')
+    if ((!rawA || numericId(rawA)) && (!rawB || numericId(rawB))) return
+    const next = queryFor(selection).toString()
+    if (location.search.slice(1) === next) return
+    history.replaceState(null, '', `?${next}`)
+    setSearch(location.search)
+  }, [selection, search])
+
   const navigate = (changes: Partial<Selection>) => {
-    const next = changes.race
-      ? new URLSearchParams({ race: changes.race })
-      : selection
-        ? queryFor({ ...selection, ...changes })
-        : new URLSearchParams()
+    const keepPair = Boolean(changes.race && changes.driverA === undefined && changes.driverB === undefined)
+    if (keepPair && changes.race) {
+      const codeA = driverCode(drivers, selection?.driverA)
+      const codeB = driverCode(drivers, selection?.driverB)
+      carried.current = { race: changes.race, driverA: codeA, driverB: codeB }
+      setMissing([])
+      const next = new URLSearchParams({ race: changes.race })
+      if (codeA) next.set('driverA', codeA)
+      if (codeB) next.set('driverB', codeB)
+      if (selection) next.set('filtered', String(selection.filtered))
+      history.pushState(null, '', `?${next}`)
+      setSearch(location.search)
+      return
+    }
+    carried.current = undefined
+    setMissing([])
+    if (changes.race) {
+      const target = races?.find((item) => item.id === changes.race)
+      const next = queryFor({
+        race: changes.race,
+        driverA: changes.driverA ?? selection?.driverA ?? defaultDrivers.driverA,
+        driverB: changes.driverB ?? selection?.driverB ?? defaultDrivers.driverB,
+        from: changes.from ?? 1,
+        to: changes.to ?? target?.totalLaps ?? selection?.to ?? 1,
+        filtered: changes.filtered ?? selection?.filtered ?? true
+      })
+      history.pushState(null, '', `?${next}`)
+      setSearch(location.search)
+      return
+    }
+    const next = selection ? queryFor({ ...selection, ...changes }) : new URLSearchParams()
     history.pushState(null, '', `?${next}`)
     setSearch(location.search)
   }
@@ -199,6 +277,7 @@ export const useComparison = () => {
     empty,
     failed,
     preview,
+    missing,
     retry: () => setAttempt((value) => value + 1)
   }
 }
