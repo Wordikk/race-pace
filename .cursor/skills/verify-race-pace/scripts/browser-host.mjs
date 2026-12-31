@@ -90,6 +90,12 @@ const handle = async (msg) => {
       return { ok: true }
     case 'url':
       return { ok: true, url: page.url() }
+    case 'comboboxLabel': {
+      const name = String(msg.name || '')
+      const box = page.getByRole('combobox', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`) })
+      const label = await box.first().getAttribute('aria-label')
+      return { ok: true, label }
+    }
     case 'clipboard':
       return { ok: true, text: await page.evaluate(() => navigator.clipboard.readText()) }
     case 'inputValue':

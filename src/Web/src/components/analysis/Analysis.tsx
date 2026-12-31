@@ -12,11 +12,17 @@ import { compoundAt } from '../tyres/tyres'
 
 export const Analysis = ({
   value,
+  fullRace,
+  fullRaceFailed,
+  onSelectStint,
   chart,
   gapSource,
   onChart
 }: {
   value: Comparison
+  fullRace?: Comparison
+  fullRaceFailed?: boolean
+  onSelectStint: (from: number, to: number) => void
   chart: Chart
   gapSource?: Comparison
   onChart: (chart: Chart) => void
@@ -101,7 +107,7 @@ export const Analysis = ({
           ? 'Gap is the running sum of Driver A minus Driver B lap times, counted from lap 1. Pit stops and safety-car laps stay in the gap. The selected range only changes which laps are shown. The line stops after the first missing lap time. Clean laps does not change this chart.'
           : 'Only laps timed for both drivers count toward the chart and medians. The Clean laps filter also excludes lap 1, both drivers’ pit entry and exit laps, and safety-car and virtual-safety-car laps. Those neutralized laps stay marked on the chart. A missing time still drops that lap even when a driver did not finish or was disqualified. Delta compares median times, not race position. Neutralization uses the race-control lap number, not each driver’s lap start.'}
       </p>
-      <Strategy {...cursor} />
+      <Strategy {...cursor} fullRace={fullRace} fullRaceFailed={fullRaceFailed} onSelectStint={onSelectStint} />
       <div className="mt-4">
         <LapTable {...cursor} />
       </div>
