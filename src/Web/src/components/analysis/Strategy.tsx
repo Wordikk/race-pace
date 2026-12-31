@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react'
 import { seconds, type Comparison, type Series } from '../../data'
 import { Compound } from '../tyres/Compound'
 import { StintBar } from '../tyres/StintBar'
@@ -32,9 +33,23 @@ export const Strategy = ({
   const compounds = new Set(
     drivers.flatMap((driver) => visible(driver).map((stint) => stint.compound || 'Unknown'))
   )
+  const header = useRef<HTMLDivElement>(null)
+  const pitList = useRef<HTMLDivElement>(null)
+  const [headerMin, setHeaderMin] = useState(0)
+  const [pitsMin, setPitsMin] = useState(0)
+  useLayoutEffect(() => {
+    const headerHeight = header.current?.getBoundingClientRect().height ?? 0
+    const pitsHeight = pitList.current?.getBoundingClientRect().height ?? 0
+    setHeaderMin((current) => Math.max(current, headerHeight))
+    setPitsMin((current) => Math.max(current, pitsHeight))
+  }, [compounds.size, from, to])
   return (
     <section className="mt-5 border-t border-edge pt-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div
+        ref={header}
+        className="flex flex-wrap items-center justify-between gap-3"
+        style={headerMin ? { minHeight: headerMin } : undefined}
+      >
         <h2 className="heading">Tyre strategy</h2>
         <div className="flex flex-wrap gap-4 text-xs text-muted">
           {[...compounds].map((name) => (
@@ -67,7 +82,11 @@ export const Strategy = ({
         </div>
       </div>
       <StintTable value={value} fullRace={fullRace} failed={fullRaceFailed} onSelect={onSelectStint} />
-      <div className="mt-5 grid gap-3 text-xs sm:grid-cols-2">
+      <div
+        ref={pitList}
+        className="mt-5 grid gap-3 text-xs sm:grid-cols-2"
+        style={pitsMin ? { minHeight: pitsMin } : undefined}
+      >
         {drivers.map((driver) => {
           const pits = driver.pits.filter((pit) => pit.lap >= from && pit.lap <= to)
           return (

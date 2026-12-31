@@ -10,7 +10,8 @@ const complete = (dashboard: Dashboard) =>
       dashboard.selection &&
       dashboard.drivers &&
       dashboard.race &&
-      !dashboard.preview
+      !dashboard.preview &&
+      !dashboard.gapHeld
   )
 
 export const useHeldDashboard = (dashboard: Dashboard) => {
@@ -22,7 +23,7 @@ export const useHeldDashboard = (dashboard: Dashboard) => {
     !dashboard.empty &&
     complete(held.current) &&
     held.current.race?.id !== dashboard.race?.id
-  if (!stale) return { ...dashboard, stale: false, selectedRace: dashboard.race }
+  if (!stale) return { ...dashboard, stale: Boolean(dashboard.gapHeld), selectedRace: dashboard.race }
   return {
     ...held.current,
     races: dashboard.races ?? held.current.races,

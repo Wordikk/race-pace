@@ -162,13 +162,15 @@ const App = () => {
               <StableSlot reserve={reserve}>
                 {comparison && (
                   <Analysis
-                    key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}-${comparison.from}-${comparison.to}-${comparison.filtered}`}
+                    key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}`}
                     value={comparison}
                     fullRace={fullRace}
                     fullRaceFailed={fullRaceFailed}
                     onSelectStint={(from, to) => dashboard.navigate({ from, to })}
                     chart={selection.chart}
                     gapSource={gapSource}
+                    gapFrom={selection.from}
+                    gapTo={selection.to}
                     onChart={(chart) => dashboard.navigate({ chart })}
                   />
                 )}

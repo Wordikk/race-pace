@@ -146,7 +146,9 @@ const mock = async (
   state: {
     offline?: boolean
     hold?: Promise<void>
+    delay?: number
     failFullRace?: boolean
+    failGap?: boolean
     failRace?: string
     requests?: string[]
     path?: string
@@ -164,6 +166,7 @@ const mock = async (
   )
   await page.route('**/api/races**', async (route) => {
     await state.hold
+    if (state.delay) await new Promise((resolve) => setTimeout(resolve, state.delay))
     const url = new URL(route.request().url())
     state.requests?.push(url.pathname + url.search)
     if (state.offline) return route.fulfill({ status: 503 })
@@ -172,6 +175,13 @@ const mock = async (
     if (url.pathname.endsWith('/drivers')) return route.fulfill({ json: race ? rosterFor(race.id) : drivers })
     if (url.pathname.endsWith('/classification'))
       return route.fulfill({ json: race ? classification(race) : {} })
+    if (
+      state.failGap &&
+      url.pathname.endsWith('/compare') &&
+      url.searchParams.get('from') === '1' &&
+      url.searchParams.get('filtered') === 'false'
+    )
+      return route.fulfill({ status: 503 })
     if (
       state.failFullRace &&
       race &&
@@ -183,6 +193,17 @@ const mock = async (
     return route.fulfill({ json: race ? comparison(race, url.searchParams) : races })
   })
   await page.goto(state.path ?? '/')
+}
+
+const gapTicks = (page: Page) =>
+  page.locator('[data-chart="gap"] span').filter({ hasText: /^\d+$/ })
+
+const expectHeldGap = async (page: Page) => {
+  const held = page.locator('[aria-busy="true"]')
+  await expect(held).toBeVisible()
+  await expect(held).toHaveCSS('opacity', '0.6')
+  const loading = page.getByRole('status').filter({ hasText: 'Loading race data…' })
+  await expect(loading).toHaveText('Loading race data…')
 }
 
 test('saved comparison works while API wakes and is removed on selection change', async ({ page }) => {
@@ -264,7 +285,6 @@ test('marks virtual safety car laps with a band, table text and hollow markers',
   await expect(page.locator('span.min-w-28')).toHaveText('Excluded · VSC')
   await page.getByText('Clean laps', { exact: true }).click()
   await expect(page.locator('[data-marker="hollow"]')).toHaveCount(0)
-  await page.getByText('Lap data', { exact: true }).click()
   await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Included · VSC')
   await page.getByRole('button', { name: 'Lap 30', exact: true }).click()
   await expect(page.locator('span.min-w-28')).toHaveText('VSC')
@@ -350,12 +370,69 @@ test('stint row click outside the lap link selects and a second click restores t
   await expect(page).toHaveURL(/from=1&to=53/)
   await expect(picker(page, 'Last lap')).toContainText('53')
   await row.focus()
-  await row.press('Enter')
+  await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/from=1&to=20/)
-  await row.press(' ')
+  await expect(row).toBeFocused()
+  await page.keyboard.press(' ')
   await expect(page).toHaveURL(/from=1&to=53/)
+  await expect(row).toBeFocused()
   await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('keyboard stint select and unselect keep focus on the same row', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await mock(page)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  const table = page.getByRole('region', { name: 'Stint analysis' })
+  const row = table.getByRole('row', { name: /Laps 1–20 LEC/ })
+  await expect(row).toBeVisible()
+  await row.scrollIntoViewIfNeeded()
+  await row.focus()
+  await expect(row).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/from=1&to=20/)
+  await expect(row).toHaveAttribute('aria-pressed', 'true')
+  await expect(row).toBeFocused()
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('TR')
+  await page.keyboard.press(' ')
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expect(row).toHaveAttribute('aria-pressed', 'false')
+  await expect(row).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/from=1&to=20/)
+  await expect(row).toBeFocused()
+  await page.goBack()
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expect(row).toBeFocused()
+  await page.goForward()
+  await expect(picker(page, 'Last lap')).toContainText('20')
+  await expect(row).toBeFocused()
+  await page.keyboard.press(' ')
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expect(row).toBeFocused()
+  const later = table.getByRole('row', { name: /Laps 21–53 LEC/ })
+  await later.focus()
+  await expect(later).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/from=21&to=53/)
+  await expect(later).toBeFocused()
+  await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
+  expect(errors).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('tyre strategy legend lists only compounds in the selected range', async ({ page }) => {
+  await mock(page)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  const legend = page.getByRole('heading', { name: 'Tyre strategy' }).locator('xpath=..')
+  await expect(legend.getByText('medium', { exact: true })).toBeVisible()
+  await expect(legend.getByText('hard', { exact: true })).toBeVisible()
+  await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
+  await expect(page).toHaveURL(/from=21&to=53/)
+  await expect(legend.getByText('hard', { exact: true })).toBeVisible()
+  await expect(legend.getByText('medium', { exact: true })).toHaveCount(0)
 })
 
 test('stint analysis keeps full-race stats when the range is cut', async ({ page }) => {
@@ -702,3 +779,57 @@ for (const path of returnToItalyCases) {
     )
   })
 }
+
+test('a delayed range change marks the held Gap chart busy and dimmed', async ({ page }) => {
+  const state: { delay?: number } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^1$/ })).toBeVisible()
+  state.delay = 1000
+  const row = page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ })
+  await row.locator('td').nth(2).click()
+  await expect(page).toHaveURL(/from=21&to=53/)
+  await expectHeldGap(page)
+  await expect(gapTicks(page).filter({ hasText: /^1$/ })).toHaveCount(0)
+  await expect(gapTicks(page).filter({ hasText: /^21$/ })).toBeVisible()
+  state.delay = 0
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^21$/ })).toBeVisible()
+})
+
+test('a delayed driver change does not keep the previous pair Gap chart', async ({ page }) => {
+  const state: { delay?: number } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.getByText(/LEC minus PIA/)).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  state.delay = 1000
+  await choose(page, 'Driver A', 'VER · Max Verstappen · Red Bull')
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expect(page.locator('[data-chart="gap"]')).toHaveCount(0)
+  await expect(page.getByText('Loading lap times from lap 1…')).toBeVisible()
+  state.delay = 0
+  await expect(page.getByText(/VER minus PIA/)).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+})
+
+test('a Gap prefix error drops the held chart and shows the API error', async ({ page }) => {
+  const state: { delay?: number; failGap?: boolean } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  state.delay = 1000
+  state.failGap = true
+  const row = page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ })
+  await row.locator('td').nth(2).click()
+  await expect(page).toHaveURL(/from=21&to=53/)
+  await expectHeldGap(page)
+  await expect(page.getByText(/API unavailable/)).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toHaveCount(0)
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+})

@@ -18,6 +18,8 @@ export const Analysis = ({
   onSelectStint,
   chart,
   gapSource,
+  gapFrom,
+  gapTo,
   onChart
 }: {
   value: Comparison
@@ -26,13 +28,26 @@ export const Analysis = ({
   onSelectStint: (from: number, to: number) => void
   chart: Chart
   gapSource?: Comparison
+  gapFrom?: number
+  gapTo?: number
   onChart: (chart: Chart) => void
 }) => {
   const { driverA, driverB, from, to } = value
-  const [lap, select] = useState(() => driverA.laps.find((item) => item.included)?.lap ?? from)
-  const cursor = { value, lap, select }
-  const gap = chart === 'gap' && gapSource ? gapTrace(gapSource.driverA, gapSource.driverB, from, to) : undefined
-  const gapAtLap = gap?.points.find((point) => point.lap === lap)?.gapMs
+  const startLap = driverA.laps.find((item) => item.included)?.lap ?? from
+  const rangeKey = `${from}:${to}:${value.filtered}`
+  const [lap, select] = useState(startLap)
+  const [seenRange, setSeenRange] = useState(rangeKey)
+  const shownLap = seenRange === rangeKey ? lap : startLap
+  if (seenRange !== rangeKey) {
+    setSeenRange(rangeKey)
+    select(startLap)
+  }
+  const cursor = { value, lap: shownLap, select }
+  const chartFrom = gapFrom ?? from
+  const chartTo = gapTo ?? to
+  const gapValue = chartFrom === from && chartTo === to ? value : { ...value, from: chartFrom, to: chartTo }
+  const gap = chart === 'gap' && gapSource ? gapTrace(gapSource.driverA, gapSource.driverB, chartFrom, chartTo) : undefined
+  const gapAtLap = gap?.points.find((point) => point.lap === shownLap)?.gapMs
   return (
     <>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -43,25 +58,25 @@ export const Analysis = ({
           <button
             className="p-2 disabled:text-zinc-600"
             aria-label="Previous lap"
-            disabled={lap === from}
-            onClick={() => select(lap - 1)}
+            disabled={shownLap === from}
+            onClick={() => select(shownLap - 1)}
           >
             <ChevronLeft size={16} />
           </button>
-          <span className="w-14 text-center font-bold text-lime">Lap {lap}</span>
+          <span className="w-14 text-center font-bold text-lime">Lap {shownLap}</span>
           <button
             className="p-2 disabled:text-zinc-600"
             aria-label="Next lap"
-            disabled={lap === to}
-            onClick={() => select(lap + 1)}
+            disabled={shownLap === to}
+            onClick={() => select(shownLap + 1)}
           >
             <ChevronRight size={16} />
           </button>
         </div>
         <span className="min-w-28 text-xs text-muted">
           {[
-            !driverA.laps[lap - from].included && 'Excluded',
-            neutralizationLabel(driverA.laps[lap - from].neutralized)
+            !driverA.laps[shownLap - from].included && 'Excluded',
+            neutralizationLabel(driverA.laps[shownLap - from].neutralized)
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -76,7 +91,7 @@ export const Analysis = ({
             </span>
           ) : (
             [driverA, driverB].map((driver, index) => {
-              const compound = compoundAt(driver, lap)
+              const compound = compoundAt(driver, shownLap)
               return (
                 <span key={driver.number} className="flex flex-wrap items-center gap-2">
                   <span
@@ -87,7 +102,7 @@ export const Analysis = ({
                   <b>{driver.code}</b>
                   <FinishStatus status={driver.finishStatus} />
                   <span className="text-xs text-muted">{index ? 'dashed' : 'solid'}</span>
-                  {time(driver.laps[lap - from].timeMs)}
+                  {time(driver.laps[shownLap - from].timeMs)}
                   <Compound name={compound} label={compound.toLowerCase()} className="text-xs capitalize" />
                 </span>
               )
@@ -97,7 +112,7 @@ export const Analysis = ({
       </div>
       {chart === 'gap' ? (
         gapSource ? (
-          <GapPlot {...cursor} source={gapSource} fullRace={fullRace} />
+          <GapPlot {...cursor} value={gapValue} source={gapSource} fullRace={fullRace} />
         ) : (
           <p className="mt-6 text-sm text-muted">Loading lap times from lap 1…</p>
         )
