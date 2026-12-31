@@ -289,6 +289,7 @@ export const useComparison = () => {
       : undefined
   const comparison = fresh ?? reusable
   const retainedFull = useRef<Comparison>(undefined)
+  const retainedGap = useRef<Comparison>(undefined)
   const fullLive = matchesFull(fullResult.data)
   const currentIsFull = Boolean(fresh && matchesFull(fresh))
   if (fullLive && fullResult.data) retainedFull.current = fullResult.data
@@ -311,12 +312,24 @@ export const useComparison = () => {
     gapResult.data.to === selection.to
       ? gapResult.data
       : undefined
-  const gapSource =
+  const liveGap =
     chart !== 'gap' || !comparison
       ? undefined
       : selection && selection.from === 1 && comparison.from === 1
         ? comparison
         : gapLive
+  if (liveGap) retainedGap.current = liveGap
+  const heldGap =
+    !liveGap &&
+    !gapResult.failed &&
+    comparison &&
+    retainedGap.current?.race.id === comparison.race.id &&
+    retainedGap.current.race.source === comparison.race.source &&
+    retainedGap.current.driverA.number === comparison.driverA.number &&
+    retainedGap.current.driverB.number === comparison.driverB.number
+      ? retainedGap.current
+      : undefined
+  const gapSource = liveGap ?? heldGap
   const ready = Boolean(fresh)
   const failed = Boolean(
     catalog.failed ||
