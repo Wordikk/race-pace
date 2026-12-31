@@ -120,6 +120,9 @@ const App = () => {
                 <Analysis
                   key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}-${comparison.from}-${comparison.to}-${comparison.filtered}`}
                   value={comparison}
+                  fullRace={dashboard.fullRace}
+                  fullRaceFailed={dashboard.fullRaceFailed}
+                  onSelectStint={(from, to) => dashboard.navigate({ from, to })}
                 />
               )}
             </StableSlot>

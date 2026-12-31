@@ -34,11 +34,24 @@ const comparison = (race: Race, params: URLSearchParams): Comparison => {
       ...drivers.find((item) => item.number === number)!,
       medianMs,
       laps,
-      pits: [{ lap: 20, laneMs: 23670, stopMs: number === 16 ? null : 2230 }],
-      stints: [
-        { from: 1, to: 20, compound: 'MEDIUM' },
-        { from: 21, to: race.totalLaps, compound: number === 4 ? null : 'HARD' }
-      ]
+      pits:
+        number === 4
+          ? [
+              { lap: 2, laneMs: 22100, stopMs: 2100 },
+              { lap: 20, laneMs: 23670, stopMs: 2230 }
+            ]
+          : [{ lap: 20, laneMs: 23670, stopMs: number === 16 ? null : 2230 }],
+      stints:
+        number === 4
+          ? [
+              { from: 1, to: 2, compound: null },
+              { from: 3, to: 20, compound: 'MEDIUM' },
+              { from: 21, to: race.totalLaps, compound: 'HARD' }
+            ]
+          : [
+              { from: 1, to: 20, compound: 'MEDIUM' },
+              { from: 21, to: race.totalLaps, compound: 'HARD' }
+            ]
     }
   }
   const driverA = series(Number(params.get('driverA') || 16))
@@ -65,7 +78,10 @@ const classification = (race: Race): Classification => ({
   ]
 })
 
-const mock = async (page: Page, state: { offline?: boolean; hold?: Promise<void> } = {}) => {
+const mock = async (
+  page: Page,
+  state: { offline?: boolean; hold?: Promise<void>; failFullRace?: boolean; path?: string } = {}
+) => {
   await page.route('**/demo.json', (route) =>
     route.fulfill({
       json: {
@@ -84,9 +100,17 @@ const mock = async (page: Page, state: { offline?: boolean; hold?: Promise<void>
     if (url.pathname.endsWith('/drivers')) return route.fulfill({ json: drivers })
     if (url.pathname.endsWith('/classification'))
       return route.fulfill({ json: race ? classification(race) : {} })
+    if (
+      state.failFullRace &&
+      race &&
+      url.pathname.endsWith('/compare') &&
+      url.searchParams.get('from') === '1' &&
+      url.searchParams.get('to') === String(race.totalLaps)
+    )
+      return route.fulfill({ status: 503 })
     return route.fulfill({ json: race ? comparison(race, url.searchParams) : races })
   })
-  await page.goto('/')
+  await page.goto(state.path ?? '/')
 }
 
 test('saved comparison works while API wakes and is removed on selection change', async ({ page }) => {
@@ -198,6 +222,46 @@ test('range, sample, race and share link restore', async ({ page, context }) => 
   await expect(picker(page, 'Driver A')).toContainText('Lando Norris')
   await expect(page.getByText('29 of 29 laps included')).toBeVisible()
   await expect(page.getByRole('checkbox')).not.toBeChecked()
+})
+
+test('stint analysis keeps full-race stats when the range is cut', async ({ page }) => {
+  await mock(page)
+  const table = page.getByRole('region', { name: 'Stint analysis' })
+  await expect(table.getByRole('button', { name: 'Laps 1–20 LEC' })).toBeVisible()
+  await expect(table.getByRole('button', { name: 'Laps 21–53 PIA' })).toBeVisible()
+  const firstMedian = await table.getByRole('row', { name: /Laps 1–20 LEC/ }).locator('td').nth(2).innerText()
+  await expect(table.getByRole('row', { name: /Laps 1–20 LEC/ })).toContainText('ms/lap')
+  await table.getByRole('button', { name: 'Laps 1–20 LEC' }).click()
+  await expect(page).toHaveURL(/from=1&to=20/)
+  await expect(picker(page, 'First lap')).toContainText('1')
+  await expect(picker(page, 'Last lap')).toContainText('20')
+  await expect(table.getByRole('row', { name: /Laps 1–20 LEC/ }).locator('td').nth(2)).toHaveText(firstMedian)
+  await expect(table.getByRole('button', { name: 'Laps 21–53 LEC' })).toBeVisible()
+  await expect(page.getByText(/degradation/i)).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('unknown compound and a short stint omit lap-time change', async ({ page }) => {
+  await mock(page)
+  await choose(page, 'Driver A', 'NOR · Lando Norris · McLaren')
+  const table = page.getByRole('region', { name: 'Stint analysis' })
+  await expect(table.getByText('Unknown')).toBeVisible()
+  await expect(table.getByRole('row', { name: /Laps 1–2 NOR/ })).toContainText('—')
+  await expect(page.getByText('API unavailable')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('a failed full-race fetch still shows the comparison', async ({ page }) => {
+  await mock(page, {
+    failFullRace: true,
+    path: '/?race=italy-2024&driverA=16&driverB=81&from=8&to=20'
+  })
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Pace summary' })).toBeVisible()
+  await expect(page.getByText('API unavailable')).toHaveCount(0)
+  await expect(page.getByText('Stint stats unavailable.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Laps 1–20 LEC' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
 test('an unknown race is not reported as an API failure', async ({ page }) => {

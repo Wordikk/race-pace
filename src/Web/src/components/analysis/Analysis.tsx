@@ -7,7 +7,17 @@ import { Plot } from './Plot'
 import { Strategy } from './Strategy'
 import { compoundAt } from '../tyres/tyres'
 
-export const Analysis = ({ value }: { value: Comparison }) => {
+export const Analysis = ({
+  value,
+  fullRace,
+  fullRaceFailed,
+  onSelectStint
+}: {
+  value: Comparison
+  fullRace?: Comparison
+  fullRaceFailed?: boolean
+  onSelectStint: (from: number, to: number) => void
+}) => {
   const { driverA, driverB, from, to } = value
   const [lap, select] = useState(() => driverA.laps.find((item) => item.included)?.lap ?? from)
   const cursor = { value, lap, select }
@@ -68,7 +78,7 @@ export const Analysis = ({ value }: { value: Comparison }) => {
         driver did not finish or was disqualified. Delta compares median times, not race position.
         Neutralization uses the race-control lap number, not each driver’s lap start.
       </p>
-      <Strategy {...cursor} />
+      <Strategy {...cursor} fullRace={fullRace} fullRaceFailed={fullRaceFailed} onSelectStint={onSelectStint} />
       <div className="mt-4">
         <LapTable {...cursor} />
       </div>

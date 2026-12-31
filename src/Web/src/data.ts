@@ -150,6 +150,15 @@ export const useComparison = () => {
     classified.data?.race.id === raceId && classified.data.race.source === race?.source
       ? classified.data
       : demo?.classification
+  const needsFullRace = Boolean(
+    selection && race && (selection.from !== 1 || selection.to !== race.totalLaps)
+  )
+  const fullQuery =
+    needsFullRace && selection && race
+      ? queryFor({ ...selection, from: 1, to: race.totalLaps })
+      : undefined
+  fullQuery?.delete('race')
+  const fullResult = useResource<Comparison>(fullQuery && `${path}/compare?${fullQuery}`, attempt)
   const matches = (value?: Comparison) =>
     value &&
     selection &&
@@ -160,6 +169,19 @@ export const useComparison = () => {
     value.from === selection.from &&
     value.to === selection.to &&
     value.filtered === selection.filtered
+  const matchesFull = (value?: Comparison) =>
+    Boolean(
+      value &&
+        selection &&
+        race &&
+        value.driverA.number === driverA &&
+        value.driverB.number === driverB &&
+        value.race.id === raceId &&
+        value.race.source === race.source &&
+        value.from === 1 &&
+        value.to === race.totalLaps &&
+        value.filtered === selection.filtered
+    )
   const live = matches(result.data)
   const preview = Boolean(!live && matches(demo?.comparison))
   const fresh = live ? result.data : preview ? demo?.comparison : undefined
@@ -174,6 +196,20 @@ export const useComparison = () => {
       ? retained.current
       : undefined
   const comparison = fresh ?? reusable
+  const retainedFull = useRef<Comparison>(undefined)
+  const fullLive = matchesFull(fullResult.data)
+  const currentIsFull = Boolean(fresh && matchesFull(fresh))
+  if (fullLive && fullResult.data) retainedFull.current = fullResult.data
+  if (currentIsFull && fresh) retainedFull.current = fresh
+  const reusableFull =
+    needsFullRace &&
+    !fullLive &&
+    !fullResult.failed &&
+    matchesFull(retainedFull.current)
+      ? retainedFull.current
+      : undefined
+  const fullRace = currentIsFull ? fresh : fullLive ? fullResult.data : reusableFull
+  const fullRaceFailed = Boolean(needsFullRace && fullResult.failed && !fullRace)
   const failed = Boolean(catalog.failed || (known && (roster.failed || result.failed || (result.data && !live))))
   const settled = Boolean(catalog.data || catalog.failed)
   const empty = settled && Boolean(races && (!race || (drivers && drivers.length < 2)))
@@ -193,6 +229,8 @@ export const useComparison = () => {
     drivers,
     selection,
     comparison,
+    fullRace,
+    fullRaceFailed,
     classification,
     shareUrl,
     navigate,
