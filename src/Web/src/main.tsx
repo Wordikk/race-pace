@@ -162,7 +162,7 @@ const App = () => {
               <StableSlot reserve={reserve}>
                 {comparison && (
                   <Analysis
-                    key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}-${comparison.from}-${comparison.to}-${comparison.filtered}`}
+                    key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}`}
                     value={comparison}
                     fullRace={fullRace}
                     fullRaceFailed={fullRaceFailed}
