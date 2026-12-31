@@ -62,7 +62,7 @@ Local instance started by this run:
 control-race-pace doctor --target local
 ```
 
-Requires: API, Vite, and browser host PIDs alive; `/health` Healthy; Italy `46` / `−2.5`; MAG `dsq`; Australia sample `48` with laps 30–31 `neutralized: vsc`; dashboard HTTP 200. Doctor then opens the Italy URL and waits until the API-backed Italy view is settled: `46 of 53 laps included` is visible and `Saved example`, `Connecting to API`, and `API unavailable` are gone. Saved-example numbers are not live proof. Any `pageerror` or console error fails Doctor. Report `toUpperCase` only when a `pageerror` or console error actually contains that string.
+Requires: API, Vite, and browser host PIDs alive; `/health` Healthy; Italy `46` / `−2.5`; MAG `dsq`; Australia sample `48` with laps 30–31 `neutralized: vsc`; dashboard HTTP 200. Doctor then opens the Italy URL and waits until the API-backed Italy view is settled: `46 of 53 laps included` is visible and `Saved example`, `Connecting to API`, and `API unavailable` are gone. After settle it keeps watching for late `pageerror` / console errors (default **5s**, override with `--ui-watch-ms` or `RACEPACE_UI_WATCH_MS`). Saved-example numbers are not live proof. Any `pageerror` or console error fails Doctor. Report `toUpperCase` only when a `pageerror` or console error actually contains that string. Each intermediate result is a `CHECK PASS` / `CHECK FAIL` line; the process ends with one `PASS doctor …` or `FAIL doctor …` line that matches the exit code.
 
 Live Pages versus Render (also the mismatch check):
 
@@ -148,9 +148,10 @@ Required control screenshots for a full pass:
 
 ```sh
 control-race-pace cleanup
+control-race-pace cleanup --all-runs
 ```
 
-Cleanup kills only the PIDs recorded for this run: Launch API, Vite, and browser host, plus any Chromium/browser host started by Doctor or `--live` drives. A failing Doctor or drive still stops the browser it started. Cleanup never kills by process name (`dotnet`, `node`, `chrome`). It deletes `/tmp/race-pace-verify/$RACEPACE_RUN_ID/scratch` and leaves `$RACEPACE_EVIDENCE` in place. After cleanup, confirm the screenshots and mismatch transcripts still exist.
+Cleanup kills only the PIDs recorded for **this** `RACEPACE_RUN_ID`: Launch API, Vite, and browser host, plus any Chromium/browser host started by Doctor or `--live` drives for that same run. It does not stop another parallel run's browsers. Pass `--all-runs` only when you intentionally want every remembered live browser removed (orphans from crashed Doctor/drive processes across runs). A failing Doctor or drive still stops the browser it started. Cleanup never kills by process name (`dotnet`, `node`, `chrome`). It deletes `/tmp/race-pace-verify/$RACEPACE_RUN_ID/scratch` and leaves `$RACEPACE_EVIDENCE` in place. After cleanup, confirm the screenshots and mismatch transcripts still exist.
 
 If launch failed halfway, still run cleanup so ports are not stranded.
 
@@ -167,6 +168,7 @@ All helpers live under `.cursor/skills/verify-race-pace/` and are invoked throug
 | `control-race-pace drive <feature-id>` | Mapped feature, desktop and mobile shots |
 | `control-race-pace browser …` | Stepwise Playwright actions |
 | `control-race-pace cleanup` | Stop this run; keep evidence |
+| `control-race-pace cleanup --all-runs` | Stop every remembered live browser across runs |
 | `control-race-pace tests` | Local tests that must pass before push |
 
 Fixture of the pre-`finishStatus` API: `fixtures/old-api/` (`openapi.json`, Italy compare/classification, Australia compare with sample 50). Use it only as a mismatch oracle.
