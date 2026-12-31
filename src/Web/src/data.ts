@@ -324,6 +324,7 @@ export const useComparison = () => {
       if (codeA) next.set('driverA', codeA)
       if (codeB) next.set('driverB', codeB)
       if (selection) next.set('filtered', String(selection.filtered))
+      if (selection?.chart === 'gap') next.set('chart', 'gap')
       history.pushState(null, '', `?${next}`)
       setSearch(location.search)
       return
