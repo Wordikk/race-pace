@@ -294,7 +294,6 @@ export const useComparison = () => {
   if (fullLive && fullResult.data) retainedFull.current = fullResult.data
   if (currentIsFull && fresh) retainedFull.current = fresh
   const reusableFull =
-    needsFullRace &&
     !fullLive &&
     !fullResult.failed &&
     matchesFull(retainedFull.current)
