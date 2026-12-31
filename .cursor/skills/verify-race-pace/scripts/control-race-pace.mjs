@@ -751,7 +751,7 @@ const sawDriveText = async (socketPath, text, timeout, feature, width) => {
       fail(`${feature} at ${width}px: UI root stayed empty. pageerrors: ${err.errors.join(' | ') || 'none'}`)
     }
     const body = await browserRpc(socketPath, { cmd: 'text' })
-    if (body.text.includes(text)) return body.text
+    if (body.text.includes(text) && !previewVisible(body.text)) return body.text
     await delay(300)
   }
   return null
@@ -762,6 +762,12 @@ const waitDriveText = async (socketPath, text, timeout, feature, width) => {
   if (found) return found
   const err = await browserRpc(socketPath, { cmd: 'errors' })
   const body = await browserRpc(socketPath, { cmd: 'text' })
+  if (body.text.includes(text) && previewVisible(body.text)) {
+    fail(
+      `${feature} at ${width}px: timed out after ${timeout}ms waiting for API data. "${text}" was visible, but Saved example, Connecting to API, or API unavailable remained.`,
+      `pageerrors: ${err.errors.join(' | ') || 'none'}\nvisible: ${body.text.slice(0, 500)}`
+    )
+  }
   fail(
     `${feature} at ${width}px: timed out after ${timeout}ms waiting for "${text}".`,
     `pageerrors: ${err.errors.join(' | ') || 'none'}\nvisible: ${body.text.slice(0, 500)}`
@@ -770,6 +776,13 @@ const waitDriveText = async (socketPath, text, timeout, feature, width) => {
 
 const capture = async (socketPath, evidence, feature, slug, width) => {
   const label = width === 360 ? 'mobile' : 'desktop'
+  const body = await browserRpc(socketPath, { cmd: 'text' })
+  if (previewVisible(body.text)) {
+    fail(
+      `${feature} at ${width}px: refused screenshot while Saved example, Connecting to API, or API unavailable was still visible.`,
+      body.text.slice(0, 500)
+    )
+  }
   const file = join(evidence, `${feature}-${slug}-${label}.png`)
   const aria = join(evidence, `${feature}-${slug}-${label}.aria.txt`)
   await browserRpc(socketPath, { cmd: 'screenshot', path: file, fullPage: true })
