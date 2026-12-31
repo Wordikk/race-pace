@@ -56,7 +56,7 @@ export const Summary = ({ value }: { value: Comparison }) => {
       className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_.85fr_1fr] md:gap-4"
     >
       <DriverSummary series={driverA} from={from} to={to} />
-      <div className="panel col-span-2 row-start-2 flex flex-wrap items-center justify-between gap-2 bg-linear-to-b from-lime/5 to-transparent px-4 py-4 md:col-span-1 md:col-start-2 md:row-start-1 md:flex-col md:justify-center">
+      <div className="panel col-span-2 row-start-2 flex flex-col items-stretch justify-center gap-2 bg-linear-to-b from-lime/5 to-transparent px-4 py-4 md:col-span-1 md:col-start-2 md:row-start-1 md:items-center">
         <h2 className="label flex items-center gap-2">
           <Timer size={15} />
           Median delta

@@ -9,13 +9,15 @@ import { Analysis } from './components/analysis/Analysis'
 import { Filters } from './components/analysis/Filters'
 import { ClassificationCard } from './components/classification/Classification'
 import { Controls } from './components/controls/Controls'
+import { HeldView, useHeldDashboard } from './components/layout/HeldView'
 import { StableSlot } from './components/layout/StableSlot'
 import { HeaderActions } from './components/layout/HeaderActions'
 import { Summary } from './components/summary/Summary'
 
 const App = () => {
-  const dashboard = useComparison()
-  const { comparison, classification, selection, race, failed, preview, retry, empty, shareUrl, ready } = dashboard
+  const dashboard = useHeldDashboard(useComparison())
+  const { comparison, classification, selection, race, selectedRace, failed, preview, retry, empty, shareUrl, ready, stale } =
+    dashboard
   const reserve = !comparison && !failed && !empty
   return (
     <>
@@ -52,84 +54,86 @@ const App = () => {
             </span>
           )}
         </div>
-        <Controls {...dashboard} />
-        <StableSlot reserve={reserve}>
-          {(preview || failed) && (
-            <div role="status" className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted">
-              {preview && (
-                <span>
-                  Saved example · {race?.name} · {comparison?.driverA.code} vs {comparison?.driverB.code} · Full
-                  race, filtered.
-                </span>
-              )}
-              {failed ? (
-                <>
-                  API unavailable.
-                  <button className="action" onClick={retry}>
-                    <RotateCcw size={14} />
-                    Retry
-                  </button>
-                </>
-              ) : (
-                'Connecting to API…'
-              )}
-            </div>
-          )}
-          {comparison ? (
-            <Summary value={comparison} />
-          ) : (
-            !failed && (
-              <div
-                role="status"
-                className="panel flex h-full min-h-36 items-center justify-center gap-3 p-12 text-muted"
-              >
-                {empty ? (
-                  <div className="text-center">
-                    <p>{race ? 'This race does not have two drivers.' : 'This race is not in the demo.'}</p>
-                    <button className="action mt-4" onClick={() => dashboard.navigate({ race: initialRace })}>
-                      Open default comparison
-                    </button>
-                  </div>
-                ) : (
+        <Controls {...dashboard} race={selectedRace} />
+        <HeldView stale={stale}>
+          <StableSlot reserve={reserve}>
+            {(preview || failed) && (
+              <div role="status" className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted">
+                {preview && (
+                  <span>
+                    Saved example · {race?.name} · {comparison?.driverA.code} vs {comparison?.driverB.code} · Full
+                    race, filtered.
+                  </span>
+                )}
+                {failed ? (
                   <>
-                    <LoaderCircle className="motion-safe:animate-spin" />
-                    Loading race data…
+                    API unavailable.
+                    <button className="action" onClick={retry}>
+                      <RotateCcw size={14} />
+                      Retry
+                    </button>
                   </>
+                ) : (
+                  'Connecting to API…'
                 )}
               </div>
-            )
+            )}
+            {comparison ? (
+              <Summary value={comparison} />
+            ) : (
+              !failed && (
+                <div
+                  role="status"
+                  className="panel flex h-full min-h-36 items-center justify-center gap-3 p-12 text-muted"
+                >
+                  {empty ? (
+                    <div className="text-center">
+                      <p>{race ? 'This race does not have two drivers.' : 'This race is not in the demo.'}</p>
+                      <button className="action mt-4" onClick={() => dashboard.navigate({ race: initialRace })}>
+                        Open default comparison
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <LoaderCircle className="motion-safe:animate-spin" />
+                      Loading race data…
+                    </>
+                  )}
+                </div>
+              )
+            )}
+          </StableSlot>
+          {classification && selection && (
+            <ClassificationCard
+              key={classification.race.id}
+              value={classification}
+              driverA={selection.driverA}
+              driverB={selection.driverB}
+              onCompare={dashboard.navigate}
+            />
           )}
-        </StableSlot>
-        {classification && selection && (
-          <ClassificationCard
-            key={classification.race.id}
-            value={classification}
-            driverA={selection.driverA}
-            driverB={selection.driverB}
-            onCompare={dashboard.navigate}
-          />
-        )}
-        {race && selection && (
-          <section className="panel p-4 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="heading">Lap times</h2>
-              <Filters value={{ ...selection, race }} navigate={dashboard.navigate} />
-            </div>
-            <StableSlot reserve={reserve}>
-              {comparison && (
-                <Analysis
-                  key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}-${comparison.from}-${comparison.to}-${comparison.filtered}`}
-                  value={comparison}
-                />
-              )}
-            </StableSlot>
-          </section>
-        )}
-        {failed && !comparison && !empty && (
-          <button className="action" onClick={() => dashboard.navigate({ race: initialRace })}>
-            Open default comparison
-          </button>
-        )}
+          {race && selection && (
+            <section className="panel p-4 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="heading">Lap times</h2>
+                <Filters value={{ ...selection, race }} navigate={dashboard.navigate} />
+              </div>
+              <StableSlot reserve={reserve}>
+                {comparison && (
+                  <Analysis
+                    key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}-${comparison.from}-${comparison.to}-${comparison.filtered}`}
+                    value={comparison}
+                  />
+                )}
+              </StableSlot>
+            </section>
+          )}
+          {failed && !comparison && !empty && (
+            <button className="action" onClick={() => dashboard.navigate({ race: initialRace })}>
+              Open default comparison
+            </button>
+          )}
+        </HeldView>
         <footer className="pt-4 text-xs leading-5 text-muted">
           Independent motorsport analysis. Not affiliated with Formula 1 or the FIA.
           {race?.source === 'openf1' && (

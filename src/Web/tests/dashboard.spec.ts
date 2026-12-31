@@ -1,11 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { Classification, Comparison, Race, Series } from '../src/data'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
+import { expectStableRaceSwitch, installLayoutShiftProbe, raceSwitches, waitForRaceReady } from './layout-shift'
 import { choose, picker } from './picker'
 
 const races: Race[] = [
   { id: 'italy-2024', name: 'Italian Grand Prix', year: 2024, totalLaps: 53, source: 'synthetic' },
-  { id: 'britain-2024', name: 'British Grand Prix', year: 2024, totalLaps: 52, source: 'openf1' }
+  { id: 'britain-2024', name: 'British Grand Prix', year: 2024, totalLaps: 52, source: 'openf1' },
+  { id: 'belgium-2026', name: 'Belgian Grand Prix', year: 2026, totalLaps: 44, source: 'synthetic' },
+  { id: 'australia-2025', name: 'Australian Grand Prix', year: 2025, totalLaps: 57, source: 'synthetic' }
 ]
 const drivers = [
   { number: 16, code: 'LEC', name: 'Charles Leclerc', color: '#f44354', team: 'Ferrari', finishStatus: 'finished' as const },
@@ -257,4 +260,22 @@ test('export image covers a partial range, an empty result and a render failure'
   await page.getByRole('button', { name: 'Export image' }).click()
   await expect(page.getByRole('alert')).toHaveText('Could not export the image.')
   await expectHeaderFits(page)
+})
+
+test('race change keeps the selector and page layout still', async ({ page }) => {
+  await installLayoutShiftProbe(page)
+  let releaseHold = () => {}
+  let hold = Promise.resolve()
+  await mock(page)
+  await waitForRaceReady(page)
+  await page.route('**/api/races/**', async (route) => {
+    if (!route.request().url().includes('/italy-2024/')) await hold
+    await route.fallback()
+  })
+  for (const step of raceSwitches) {
+    hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await expectStableRaceSwitch(page, step.option, hold, releaseHold)
+  }
 })
