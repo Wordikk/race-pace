@@ -34,7 +34,7 @@ Stint analysis:
 
 - Any two drivers from six Grands Prix: Italy, Britain and Abu Dhabi in 2024, Australia in 2025, and Belgium and São Paulo in 2026. Spa is 44 laps and Interlagos is 71. The 2026 races include Audi and Cadillac, so each has 22 cars.
 - Median race pace, lap times, tyre strategy and pit-stop time.
-- Per-stint analysis for both drivers: compound, laps, median of included laps, and lap-time change in ms/lap when a stint has at least three included laps. Choosing a stint sets the From–To range and the share link.
+- Per-stint analysis for both drivers: compound, laps, median of included laps, and lap-time change in ms/lap when a stint has at least three included laps. The whole stint row sets that range. Choose the selected stint again to restore the full race.
 - A Gap chart of the running sum of Driver A minus Driver B lap times from lap 1, including pits and safety-car laps. The selected range only limits what is shown. The line stops after the first missing lap time.
 - A classification ordered by laps completed, then total time. The leader shows the race time, drivers on the same lap count show the gap, and a shorter run shows the laps behind. Drivers marked DNF, DNS or DSQ show that status instead. Click a driver to set Driver A or Driver B. A stopwatch marks the fastest total. On the public demo that order is simulated, not the official result.
 - Changing race keeps the selected pair by driver code, because numbers change between seasons (VER is 1 in 2024 and 3 in 2026, NOR is 4 and 1). Clean laps and the Lap times or Gap view stay as set. The lap range resets to the full race. If a driver is not in the new race, the dashboard says so. Existing links that use driver numbers still open the same pair.
