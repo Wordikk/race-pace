@@ -62,7 +62,7 @@ Local instance started by this run:
 control-race-pace doctor --target local
 ```
 
-Requires: API, Vite, and browser host PIDs alive; `/health` Healthy; Italy `46` / `−2.5`; MAG `dsq`; Australia sample `48` with laps 30–31 `neutralized: vsc`; dashboard HTTP 200.
+Requires: API, Vite, and browser host PIDs alive; `/health` Healthy; Italy `46` / `−2.5`; MAG `dsq`; Australia sample `48` with laps 30–31 `neutralized: vsc`; dashboard HTTP 200. Doctor then opens the Italy URL and fails within 20s if the UI stays empty or never shows `46 of 53 laps included`. Report `toUpperCase` only when a `pageerror` or console error actually contains that string.
 
 Live Pages versus Render (also the mismatch check):
 
@@ -77,7 +77,7 @@ Doctor/mismatch compares:
 - **API:** `GET /health`, `GET /openapi/v1.json` (`ComparedLap.neutralized`, `Driver.finishStatus`, `ClassifiedDriver.finishStatus`, compare text mentions safety-car / virtual-safety-car), Italy compare/classification, Australia compare. Catalog v2 is not a field on `GET /api/races`; it is proven by `neutralized`, VSC 30–31, and Clean 48 of 57.
 - **Controls:** Italy 46 of 53 and −2.5 ms; MAG DSQ; Australia 48 of 57. These numbers are frozen.
 
-**Explicit FAIL** when the frontend is new and the API is old (Pages bundle/demo have `finishStatus` / `neutralized`, API OpenAPI or responses do not). That is the `toUpperCase` crash. Also FAIL the reverse mismatch, a demo hash drift against this checkout, missing schema fields, or a changed control value.
+**Explicit FAIL** when the frontend is new and the API is old (Pages bundle/demo have `finishStatus` / `neutralized`, API OpenAPI or responses do not). That schema mismatch is detected from HTTP. Claim a `toUpperCase` crash only when (a) a live `pageerror`/console error contains `toUpperCase`, or (b) the mismatch path implies it: the new bundle contains `toUpperCase` and the API omitted `finishStatus`. Also FAIL the reverse mismatch, a demo hash drift against this checkout, missing schema fields, or a changed control value. After a live HTTP pass, doctor opens the dashboard and watches for a real UI crash.
 
 Prove mismatch detection without touching production by pointing the API side at the old-schema fixture (OpenAPI without `finishStatus` / `neutralized`, Australia sample 50):
 
@@ -119,7 +119,9 @@ control-race-pace browser snapshot --path "$RACEPACE_EVIDENCE/australia-desktop.
 
 Race combobox accessible name is `Race, Italian Grand Prix 2024` (label plus current value). `--name "Race"` matches the prefix. Driver options look like `LEC · Charles Leclerc · Ferrari`. Classification rows are buttons named `Set as Driver B: Kevin Magnussen` (the side letter changes). Clean laps is a visible label `Clean laps` over a visually hidden checkbox. Lap table is opened with the `Lap data` summary.
 
-Wait for result text (`46 of 53 laps included`, `48 of 57 laps included`) and for `Saved example` / `Connecting to API…` / `API unavailable` to disappear before asserting live numbers. The free Render API may take up to 90 seconds to wake; the dashboard shows `demo.json` until then.
+Wait for result text (`46 of 53 laps included`, `48 of 57 laps included`) and for `Saved example` / `Connecting to API…` / `API unavailable` to disappear before asserting live numbers. Local drives fail within 20s with the missing text, pageerrors, and visible body snippet. `--live` allows up to 90s for a waking Render API, but still fails immediately on an observed `toUpperCase` pageerror or an empty `#root`.
+
+`drive australia-vsc` opens Lap data on **each** viewport before the screenshot, so desktop and mobile evidence both show `Excluded · VSC` for laps 30–31. `drive race-selection-share` copies the share URL, checks `race`/`driverA`/`driverB`/`from`/`to`/`filtered`, then opens that URL and confirms the Australia view returns. `drive saved-example` captures settled desktop and mobile views.
 
 Existing Playwright coverage lives in `src/Web/tests/`. Use it as a regression net, not as a substitute for this skill's launch/doctor/evidence loop.
 

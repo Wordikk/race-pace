@@ -277,7 +277,10 @@ const reportMismatch = async (opts) => {
   }
 
   if (frontNew && !apiNew) {
-    fails.push('frontend new + API old: Pages bundle/demo expect finishStatus and neutralized, API schema does not. This is the toUpperCase crash.')
+    fails.push('frontend new + API old: Pages bundle/demo expect finishStatus and neutralized, API schema does not')
+    if (front.signals.bundleHasToUpperCase && !apiSig.hasFinishStatus) {
+      fails.push('implied toUpperCase crash: new frontend calls toUpperCase on finishStatus, and the API omitted that field')
+    }
   } else if (!frontNew && apiNew) {
     fails.push('frontend old + API new: API has finishStatus/neutralized but Pages bundle/demo do not.')
   } else if (frontNew !== apiNew) {
@@ -457,7 +460,12 @@ const doctor = async () => {
     })
     if (fixtureDir) return
     if (target === 'live' || has('--mismatch')) {
-      // also assert live UI later in drive; doctor stays HTTP
+      const socketPath = await ensureLiveBrowser(evidenceDir)
+      try {
+        await probeUiCrash(socketPath, flag('--front-url', LIVE_FRONT), evidenceDir, 'live')
+      } finally {
+        await stopLiveBrowser(evidenceDir)
+      }
       return
     }
   }
@@ -486,10 +494,82 @@ const doctor = async () => {
   }
   const web = await fetchBuf(state.webUrl)
   if (!web.response.ok) fail(`Dashboard HTTP ${web.response.status}`)
+  await probeUiCrash(state.socketPath, state.webUrl, evidenceDir, 'local')
   const sha = await resolveSha()
   writeFileSync(join(evidenceDir, 'doctor-local.json'), `${JSON.stringify({ state, sha, italy: { sampleSize: italy.sampleSize, deltaMs: italy.deltaMs }, mag, australia: { sampleSize: australia.sampleSize, lap30, lap31 } }, null, 2)}\n`)
   pass(`local instance ${state.webUrl} API ${state.apiUrl} sha ${sha}`)
   pass('Italy 46 of 53 and -2.5 ms; MAG dsq; Australia VSC 30-31 and Clean 48 of 57')
+}
+
+const observedCrash = (errors) => errors.find((item) => /toUpperCase/.test(item))
+
+const probeUiCrash = async (socketPath, webUrl, evidenceDir, label) => {
+  await browserRpc(socketPath, { cmd: 'viewport', width: 1280, height: 800 })
+  await browserRpc(socketPath, { cmd: 'goto', url: `${webUrl.replace(/\/$/, '')}/?race=italy-2024&driverA=16&driverB=81` })
+  const started = Date.now()
+  let body = ''
+  let errors = []
+  let empty = false
+  while (Date.now() - started < 20000) {
+    const err = await browserRpc(socketPath, { cmd: 'errors' })
+    errors = err.errors
+    const crash = observedCrash(errors)
+    const root = await browserRpc(socketPath, { cmd: 'rootEmpty' })
+    empty = root.empty
+    const text = await browserRpc(socketPath, { cmd: 'text' })
+    body = text.text
+    if (crash) {
+      writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash, errors, empty, body: body.slice(0, 500) }, null, 2)}\n`)
+      fail(`observed toUpperCase crash on ${label} UI: ${crash}`)
+    }
+    if (body.includes('46 of 53 laps included') && !empty) {
+      writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash: null, errors, empty, settled: true }, null, 2)}\n`)
+      return
+    }
+    await delay(400)
+  }
+  writeFileSync(join(evidenceDir, `doctor-${label}-ui.json`), `${JSON.stringify({ crash: null, errors, empty, body: body.slice(0, 800) }, null, 2)}\n`)
+  if (empty) fail(`${label} UI stayed empty after 20s; pageerrors: ${errors.join(' | ') || 'none'}`)
+  fail(`${label} UI did not settle on Italy 46 of 53 within 20s. Text: ${body.slice(0, 400)}`)
+}
+
+const driveTimeout = (live) => (live ? 90000 : 20000)
+
+const sawDriveText = async (socketPath, text, timeout, feature, width) => {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    const err = await browserRpc(socketPath, { cmd: 'errors' })
+    const crash = observedCrash(err.errors)
+    if (crash) fail(`${feature} at ${width}px: observed toUpperCase crash: ${crash}`)
+    const root = await browserRpc(socketPath, { cmd: 'rootEmpty' })
+    if (root.empty && Date.now() - started > 3000) {
+      fail(`${feature} at ${width}px: UI root stayed empty. pageerrors: ${err.errors.join(' | ') || 'none'}`)
+    }
+    const body = await browserRpc(socketPath, { cmd: 'text' })
+    if (body.text.includes(text)) return body.text
+    await delay(300)
+  }
+  return null
+}
+
+const waitDriveText = async (socketPath, text, timeout, feature, width) => {
+  const found = await sawDriveText(socketPath, text, timeout, feature, width)
+  if (found) return found
+  const err = await browserRpc(socketPath, { cmd: 'errors' })
+  const body = await browserRpc(socketPath, { cmd: 'text' })
+  fail(
+    `${feature} at ${width}px: timed out after ${timeout}ms waiting for "${text}".`,
+    `pageerrors: ${err.errors.join(' | ') || 'none'}\nvisible: ${body.text.slice(0, 500)}`
+  )
+}
+
+const capture = async (socketPath, evidence, feature, slug, width) => {
+  const label = width === 360 ? 'mobile' : 'desktop'
+  const file = join(evidence, `${feature}-${slug}-${label}.png`)
+  const aria = join(evidence, `${feature}-${slug}-${label}.aria.txt`)
+  await browserRpc(socketPath, { cmd: 'screenshot', path: file, fullPage: true })
+  await browserRpc(socketPath, { cmd: 'snapshot', path: aria })
+  return file
 }
 
 const drive = async () => {
@@ -501,103 +581,125 @@ const drive = async () => {
   const evidence = flag('--evidence', live ? (process.env.RACEPACE_EVIDENCE || join('/tmp/race-pace-verify', 'live-evidence')) : state.evidenceDir)
   mkdirSync(evidence, { recursive: true })
   const socketPath = live ? await ensureLiveBrowser(evidence) : state.socketPath
+  const timeout = driveTimeout(live)
+  const origin = webUrl.replace(/\/$/, '')
+  const files = []
 
-  const shot = async (name, width, height) => {
+  const openView = async (path, wait, width, height, mustInclude = []) => {
     await browserRpc(socketPath, { cmd: 'viewport', width, height })
-    await browserRpc(socketPath, { cmd: 'goto', url: `${webUrl.replace(/\/$/, '')}${name.path}` })
-    await browserRpc(socketPath, { cmd: 'waitText', text: name.wait, timeout: 120000 })
-    const body = await browserRpc(socketPath, { cmd: 'text' })
-    if (/Saved example|API unavailable/.test(body.text) && name.liveOnly !== false && !name.allowPreview) {
-      // wait a bit more for live API
-      await delay(2000)
+    await browserRpc(socketPath, { cmd: 'goto', url: `${origin}${path}` })
+    const text = await waitDriveText(socketPath, wait, timeout, feature, width)
+    for (const snippet of mustInclude) {
+      if (!text.includes(snippet)) fail(`${feature} missing "${snippet}" at ${width}px`, text.slice(0, 800))
     }
-    const settled = await browserRpc(socketPath, { cmd: 'text' })
-    if (name.mustInclude) {
-      for (const snippet of name.mustInclude) {
-        if (!settled.text.includes(snippet)) fail(`${feature} missing "${snippet}" at ${width}px`, settled.text.slice(0, 800))
+    return text
+  }
+
+  if (feature === 'italy-default' || feature === 'classification-finish-status') {
+    const path = '/?race=italy-2024&driverA=16&driverB=81'
+    const must = feature === 'italy-default'
+      ? ['46 of 53 laps included', 'LEC', 'PIA', '0.0025s']
+      : ['46 of 53 laps included', 'DSQ']
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await openView(path, '46 of 53 laps included', width, height, must)
+      if (feature === 'classification-finish-status') {
+        await browserRpc(socketPath, { cmd: 'scroll', role: 'row', name: 'Magnussen' })
+        const body = await browserRpc(socketPath, { cmd: 'text' })
+        if (!body.text.includes('DSQ')) fail(`MAG DSQ not visible at ${width}px`)
       }
+      files.push(await capture(socketPath, evidence, feature, feature === 'italy-default' ? 'italy' : 'italy-classification', width))
     }
-    const errors = await browserRpc(socketPath, { cmd: 'errors' })
-    if (errors.errors.some((item) => /toUpperCase/.test(item))) fail(`toUpperCase crash: ${errors.errors.join(' | ')}`)
-    const file = join(evidence, `${feature}-${name.slug}-${width === 360 ? 'mobile' : 'desktop'}.png`)
-    await browserRpc(socketPath, { cmd: 'screenshot', path: file, fullPage: true })
-    const aria = join(evidence, `${feature}-${name.slug}-${width === 360 ? 'mobile' : 'desktop'}.aria.txt`)
-    await browserRpc(socketPath, { cmd: 'snapshot', path: aria })
-    return file
-  }
-
-  const views = {
-    'italy-default': {
-      path: '/?race=italy-2024&driverA=16&driverB=81',
-      wait: '46 of 53 laps included',
-      slug: 'italy',
-      mustInclude: ['46 of 53 laps included', 'LEC', 'PIA', '0.0025s']
-    },
-    'classification-finish-status': {
-      path: '/?race=italy-2024&driverA=16&driverB=81',
-      wait: '46 of 53 laps included',
-      slug: 'italy-classification',
-      mustInclude: ['DSQ', 'Kevin Magnussen']
-    },
-    'australia-vsc': {
-      path: '/?race=australia-2025&driverA=16&driverB=81',
-      wait: '48 of 57 laps included',
-      slug: 'australia',
-      mustInclude: ['48 of 57 laps included', '2 SC/VSC laps']
-    }
-  }
-
-  if (feature === 'italy-default' || feature === 'australia-vsc' || feature === 'classification-finish-status') {
-    const view = views[feature]
-    const files = []
-    files.push(await shot(view, 1280, 800))
-    if (feature === 'classification-finish-status') {
-      await browserRpc(socketPath, { cmd: 'scroll', role: 'row', name: 'Magnussen' })
-      const body = await browserRpc(socketPath, { cmd: 'text' })
-      if (!body.text.includes('DSQ')) fail('MAG DSQ not visible')
-      files.push(join(evidence, `${feature}-italy-classification-desktop.png`))
-      await browserRpc(socketPath, { cmd: 'screenshot', path: files.at(-1), fullPage: true })
-    }
-    if (feature === 'australia-vsc') {
+  } else if (feature === 'australia-vsc') {
+    const path = '/?race=australia-2025&driverA=16&driverB=81'
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await openView(path, '48 of 57 laps included', width, height, ['48 of 57 laps included', '2 SC/VSC laps'])
       await browserRpc(socketPath, { cmd: 'click', text: 'Lap data', exact: true })
-      await browserRpc(socketPath, { cmd: 'waitText', text: 'Excluded · VSC' })
+      await waitDriveText(socketPath, 'Excluded · VSC', 8000, feature, width)
+      await browserRpc(socketPath, { cmd: 'revealLapTable', name: 'Lap 30' })
+      const body = await browserRpc(socketPath, { cmd: 'text' })
+      if (!body.text.includes('Excluded · VSC')) fail(`${feature} at ${width}px: Lap data is open but Excluded · VSC is missing`)
+      if (!/Lap 30/.test(body.text) || !/Lap 31/.test(body.text)) {
+        fail(`${feature} at ${width}px: Lap 30/31 rows are not visible after opening Lap data`)
+      }
+      files.push(await capture(socketPath, evidence, feature, 'australia-vsc', width))
     }
-    files.push(await shot(view, 360, 800))
-    writeFileSync(join(evidence, `${feature}-drive.json`), `${JSON.stringify({ feature, webUrl, files, live }, null, 2)}\n`)
-    pass(`drove ${feature}`)
-    for (const file of files) console.log(`EVIDENCE ${file}`)
-    if (live) await stopLiveBrowser(evidence)
-    return
+  } else if (feature === 'race-selection-share') {
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await openView('/', '46 of 53 laps included', width, height)
+      await browserRpc(socketPath, { cmd: 'click', role: 'combobox', name: 'Race' })
+      await browserRpc(socketPath, { cmd: 'click', role: 'option', name: 'Australian Grand Prix 2025', exact: true })
+      await waitDriveText(socketPath, '48 of 57 laps included', timeout, feature, width)
+      await browserRpc(socketPath, { cmd: 'click', role: 'button', name: 'Share view' })
+      let shareUrl = ''
+      if (await sawDriveText(socketPath, 'Copied', 4000, feature, width)) {
+        const clip = await browserRpc(socketPath, { cmd: 'clipboard' })
+        shareUrl = clip.text
+      } else {
+        const manual = await browserRpc(socketPath, { cmd: 'count', label: 'Copy view URL' })
+        if (!manual.count) fail(`${feature} at ${width}px: Share view did not copy a URL or show Copy view URL`)
+        const field = await browserRpc(socketPath, { cmd: 'inputValue', label: 'Copy view URL' })
+        shareUrl = field.value
+      }
+      for (const key of ['race=australia-2025', 'driverA=', 'driverB=', 'from=', 'to=', 'filtered=']) {
+        if (!shareUrl.includes(key)) fail(`${feature} at ${width}px: share URL missing ${key}: ${shareUrl}`)
+      }
+      writeFileSync(join(evidence, `${feature}-${width === 360 ? 'mobile' : 'desktop'}-url.txt`), `${shareUrl}\n`)
+      await browserRpc(socketPath, { cmd: 'goto', url: `${origin}/?race=italy-2024&driverA=16&driverB=81` })
+      await waitDriveText(socketPath, '46 of 53 laps included', timeout, feature, width)
+      await browserRpc(socketPath, { cmd: 'goto', url: shareUrl })
+      await waitDriveText(socketPath, '48 of 57 laps included', timeout, feature, width)
+      const restored = await browserRpc(socketPath, { cmd: 'text' })
+      if (!restored.text.includes('Australian Grand Prix 2025')) {
+        fail(`${feature} at ${width}px: opening the share URL did not restore Australia 2025`)
+      }
+      files.push(await capture(socketPath, evidence, feature, 'share-restored', width))
+    }
+  } else if (feature === 'saved-example') {
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await browserRpc(socketPath, { cmd: 'viewport', width, height })
+      await browserRpc(socketPath, { cmd: 'goto', url: `${origin}/` })
+      const first = await browserRpc(socketPath, { cmd: 'text' })
+      writeFileSync(
+        join(evidence, `${feature}-${width === 360 ? 'mobile' : 'desktop'}-first-paint.txt`),
+        `${first.text.slice(0, 1000)}\n`
+      )
+      const started = Date.now()
+      let settled = ''
+      while (Date.now() - started < timeout) {
+        const err = await browserRpc(socketPath, { cmd: 'errors' })
+        const crash = observedCrash(err.errors)
+        if (crash) fail(`${feature} at ${width}px: observed toUpperCase crash: ${crash}`)
+        const body = await browserRpc(socketPath, { cmd: 'text' })
+        settled = body.text
+        if (
+          settled.includes('46 of 53 laps included')
+          && !settled.includes('Saved example')
+          && !settled.includes('API unavailable')
+          && !settled.includes('Connecting to API')
+        ) break
+        await delay(300)
+      }
+      if (
+        !settled.includes('46 of 53 laps included')
+        || settled.includes('Saved example')
+        || settled.includes('API unavailable')
+        || settled.includes('Connecting to API')
+      ) {
+        fail(
+          `${feature} at ${width}px: timed out after ${timeout}ms waiting for live Italy data without the saved-example banner.`,
+          settled.slice(0, 500)
+        )
+      }
+      files.push(await capture(socketPath, evidence, feature, 'settled', width))
+    }
+  } else {
+    fail(`Unknown feature ${feature}. See features/README.md`)
   }
 
-  if (feature === 'race-selection-share') {
-    await browserRpc(socketPath, { cmd: 'viewport', width: 1280, height: 800 })
-    await browserRpc(socketPath, { cmd: 'goto', url: `${webUrl.replace(/\/$/, '')}/` })
-    await browserRpc(socketPath, { cmd: 'waitText', text: '46 of 53 laps included', timeout: 120000 })
-    await browserRpc(socketPath, { cmd: 'click', role: 'combobox', name: 'Race' })
-    await browserRpc(socketPath, { cmd: 'click', role: 'option', name: 'Australian Grand Prix 2025', exact: true })
-    await browserRpc(socketPath, { cmd: 'waitText', text: '48 of 57 laps included', timeout: 60000 })
-    const file = join(evidence, 'race-selection-share-desktop.png')
-    await browserRpc(socketPath, { cmd: 'screenshot', path: file, fullPage: true })
-    pass('drove race-selection-share')
-    console.log(`EVIDENCE ${file}`)
-    if (live) await stopLiveBrowser(evidence)
-    return
-  }
-
-  if (feature === 'saved-example') {
-    await browserRpc(socketPath, { cmd: 'viewport', width: 1280, height: 800 })
-    await browserRpc(socketPath, { cmd: 'goto', url: `${webUrl.replace(/\/$/, '')}/` })
-    await browserRpc(socketPath, { cmd: 'waitText', text: '46 of 53 laps included', timeout: 120000 })
-    const file = join(evidence, 'saved-example-or-live-desktop.png')
-    await browserRpc(socketPath, { cmd: 'screenshot', path: file, fullPage: true })
-    pass('drove saved-example (captured first paint / settled default)')
-    console.log(`EVIDENCE ${file}`)
-    if (live) await stopLiveBrowser(evidence)
-    return
-  }
-
-  fail(`Unknown feature ${feature}. See features/README.md`)
+  writeFileSync(join(evidence, `${feature}-drive.json`), `${JSON.stringify({ feature, webUrl, files, live }, null, 2)}\n`)
+  pass(`drove ${feature}`)
+  for (const file of files) console.log(`EVIDENCE ${file}`)
+  if (live) await stopLiveBrowser(evidence)
 }
 
 const liveBrowser = { pid: null, socket: null }

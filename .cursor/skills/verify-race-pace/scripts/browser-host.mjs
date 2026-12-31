@@ -19,10 +19,16 @@ const browser = await chromium.launch({
   headless: true,
   args: ['--no-sandbox', '--disable-dev-shm-usage']
 })
-const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+const context = await browser.newContext({
+  viewport: { width: 1280, height: 800 },
+  permissions: ['clipboard-read', 'clipboard-write']
+})
 const page = await context.newPage()
 const consoleErrors = []
 page.on('pageerror', (error) => consoleErrors.push(error.message))
+page.on('console', (msg) => {
+  if (msg.type() === 'error') consoleErrors.push(msg.text())
+})
 
 const locator = (msg) => {
   if (msg.role) {
@@ -81,9 +87,31 @@ const handle = async (msg) => {
       return { ok: true, errors: [...consoleErrors] }
     case 'url':
       return { ok: true, url: page.url() }
+    case 'clipboard':
+      return { ok: true, text: await page.evaluate(() => navigator.clipboard.readText()) }
+    case 'inputValue':
+      return { ok: true, value: await locator(msg).first().inputValue() }
+    case 'rootEmpty': {
+      const html = await page.locator('#root').innerHTML()
+      return { ok: true, empty: html.trim().length === 0 }
+    }
     case 'scroll':
       await locator(msg).first().scrollIntoViewIfNeeded()
       return { ok: true }
+    case 'revealLapTable': {
+      await page.locator('[aria-label="Lap times"]').evaluate((region) => {
+        let node = region
+        while (node) {
+          node.style.overflow = 'visible'
+          node.style.maxHeight = 'none'
+          node = node.parentElement
+        }
+        region.scrollTop = 0
+        region.scrollLeft = 0
+      })
+      await page.getByRole('button', { name: msg.name || 'Lap 30', exact: true }).scrollIntoViewIfNeeded()
+      return { ok: true }
+    }
     case 'close':
       await browser.close()
       process.exit(0)

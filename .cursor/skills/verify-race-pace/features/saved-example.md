@@ -26,8 +26,8 @@ Preconditions:
 - **Settle.** Run `control-race-pace browser wait --text "46 of 53 laps included"`. After the API answers, `Saved example` and `API unavailable` are gone.
 - **Unknown race is not an outage.** Run `control-race-pace browser goto --url "$WEB/?race=not-a-race"`. The page says `This race is not in the demo.` and does not say `API unavailable`.
 - **Return.** Run `control-race-pace browser click --role button --name "Open default comparison"`. Italy 46 of 53 returns.
-- **Mapped drive.** Run `control-race-pace drive saved-example` to capture the settled default; record whether the first paint still showed the preview.
-- **Proof.** Screenshot of the settled Italy view without the preview banner. If Retry was used, the ARIA snapshot includes the status text before and after.
+- **Mapped drive.** Run `control-race-pace drive saved-example`. It records first-paint text, waits for the settled Italy control, and screenshots desktop **and** mobile.
+- **Proof.** Desktop and mobile screenshots of the settled Italy view without the preview banner. If Retry was used, the ARIA snapshot includes the status text before and after.
 
 ## Gotchas
 

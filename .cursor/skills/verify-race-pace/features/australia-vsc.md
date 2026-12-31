@@ -27,8 +27,9 @@ Preconditions:
 - **Open Australia.** Run `control-race-pace browser goto --url "$WEB/?race=australia-2025&driverA=16&driverB=81"` or choose the race: `control-race-pace browser click --role combobox --name "Race"` then `control-race-pace browser click --role option --name "Australian Grand Prix 2025" --exact`.
 - **Read the sample.** Run `control-race-pace browser wait --text "48 of 57 laps included"`. Body text also contains `2 SC/VSC laps`.
 - **Open lap data.** Run `control-race-pace browser click --text "Lap data" --exact`. Rows for Lap 30 and Lap 31 contain `Excluded · VSC`.
-- **Mapped drive.** Run `control-race-pace drive australia-vsc`. Desktop and mobile screenshots land in evidence.
-- **Proof.** Screenshots show the VSC label and `48 of 57 laps included`. Do not accept 50 of 57; that is the old API sample.
+- **Mapped drive.** Run `control-race-pace drive australia-vsc`. For desktop and again for mobile, the drive opens Lap data, expands the lap table so laps 30–31 are on screen, and only then screenshots. Both images must show `Excluded · VSC` on laps 30–31 plus `48 of 57 laps included`.
+- **Proof.** Screenshots show the VSC label, `48 of 57 laps included`, and the Lap data rows `Excluded · VSC`. Do not accept 50 of 57; that is the old API sample.
+- **Fail fast.** If `48 of 57 laps included` does not appear within 20s locally, the drive exits with that timeout, any pageerrors, and a snippet of visible text.
 
 ## Gotchas
 
