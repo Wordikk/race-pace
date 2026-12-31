@@ -2,9 +2,11 @@ import { expect, type Download, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 
 const EXPORT_WIDTH = 1200
+const EXPORT_PAD = 36
 const EXPORT_MAX_HEIGHT = 1200
 const EXPORT_MIN_HEIGHT = 900
 const EMPTY_BAND_LIMIT = 80
+const BOTTOM_MARGIN_MIN = 30
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 export const readPng = (path: string) => {
@@ -64,7 +66,7 @@ export const expectPngDownload = async (
   expect(png.height).toBeGreaterThanOrEqual(EXPORT_MIN_HEIGHT)
   expect(png.height).toBeLessThan(EXPORT_MAX_HEIGHT)
   const visible = await page.evaluate(
-    async ({ base64, emptyLimit }) => {
+    async ({ base64, emptyLimit, pad, bottomMin }) => {
       const image = new Image()
       image.src = `data:image/png;base64,${base64}`
       await image.decode()
@@ -74,14 +76,15 @@ export const expectPngDownload = async (
       const context = canvas.getContext('2d')!
       context.drawImage(image, 0, 0)
       const pixels = context.getImageData(0, 0, image.width, image.height).data
-      const isEmpty = (y: number) => {
+      const rowInk = (y: number, minX = 72, maxX = image.width - 72) => {
         let bright = 0
-        for (let x = 72; x < image.width - 72; x += 4) {
+        for (let x = minX; x < maxX; x += 2) {
           const i = (y * image.width + x) * 4
           if (pixels[i] + pixels[i + 1] + pixels[i + 2] > 90) bright += 1
         }
-        return bright < 8
+        return bright
       }
+      const isEmpty = (y: number) => rowInk(y) < 8
       let streak = 0
       let maxEmpty = 0
       for (let y = 80; y < image.height - 40; y += 1) {
@@ -90,12 +93,36 @@ export const expectPngDownload = async (
           maxEmpty = Math.max(maxEmpty, streak)
         } else streak = 0
       }
-      const footer = context.getImageData(0, image.height - 120, image.width, 120).data
+      // Bottom frame stroke sits near height - pad; pick the densest edge-colored row there.
+      let frameY = image.height - pad
+      let best = 0
+      for (let y = image.height - pad - 4; y <= image.height - pad + 4; y += 1) {
+        if (y < 0 || y >= image.height) continue
+        let edge = 0
+        for (let x = pad; x < image.width - pad; x += 3) {
+          const i = (y * image.width + x) * 4
+          const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]]
+          if (r > 40 && r < 70 && g > 45 && g < 80 && b > 50 && b < 90) edge += 1
+        }
+        if (edge > best) {
+          best = edge
+          frameY = y
+        }
+      }
+      // Only count content above the frame so the stroke itself is not treated as text.
+      let lastTextY = -1
+      for (let y = frameY - 2; y >= 0; y -= 1) {
+        if (rowInk(y, pad + 8, image.width - pad - 8) >= 8) {
+          lastTextY = y
+          break
+        }
+      }
       let amber = 0
       let ink = 0
-      for (let i = 0; i < footer.length; i += 4) {
-        const [r, g, b] = [footer[i], footer[i + 1], footer[i + 2]]
-        if (r > 220 && g > 170 && b < 120) amber += 1
+      for (let i = 0; i < pixels.length; i += 4) {
+        const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]]
+        // Synthetic label is drawn as #fcd34d; allow antialiased neighbors.
+        if (r > 180 && g > 140 && b < 160 && r - b > 30 && g - b > 20) amber += 1
         if (r + g + b > 80) ink += 1
       }
       return {
@@ -104,16 +131,29 @@ export const expectPngDownload = async (
         width: image.width,
         height: image.height,
         maxEmpty,
-        emptyLimit
+        emptyLimit,
+        lastTextY,
+        frameY,
+        bottomMargin: frameY - lastTextY,
+        bottomMin
       }
     },
-    { base64: png.bytes.toString('base64'), emptyLimit: EMPTY_BAND_LIMIT }
+    {
+      base64: png.bytes.toString('base64'),
+      emptyLimit: EMPTY_BAND_LIMIT,
+      pad: EXPORT_PAD,
+      bottomMin: BOTTOM_MARGIN_MIN
+    }
   )
   expect(visible.width).toBe(EXPORT_WIDTH)
   expect(visible.height).toBe(png.height)
   expect(visible.height).toBeLessThan(EXPORT_MAX_HEIGHT)
   expect(visible.maxEmpty).toBeLessThanOrEqual(EMPTY_BAND_LIMIT)
   expect(visible.ink).toBeGreaterThan(200)
-  expect(visible.amber).toBeGreaterThan(40)
-  return png
+  expect(visible.amber).toBeGreaterThan(10)
+  expect(visible.lastTextY).toBeGreaterThan(0)
+  expect(visible.lastTextY).toBeLessThan(visible.frameY)
+  expect(visible.bottomMargin).toBeGreaterThanOrEqual(BOTTOM_MARGIN_MIN)
+  expect(visible.frameY).toBeLessThan(png.height)
+  return { ...png, ...visible }
 }

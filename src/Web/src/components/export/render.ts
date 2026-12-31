@@ -2,9 +2,11 @@ import { seconds, sourceLabel, time, type Comparison, type Series } from '../../
 import { tyreColors } from '../tyres/tyres'
 
 export const EXPORT_WIDTH = 1200
-export const EXPORT_MAX_EMPTY = 48
+export const EXPORT_PAD = 36
+export const EXPORT_SECTION_GAP = 48
 export const SYNTHETIC_LABEL = 'Synthetic data'
 export const SYNTHETIC_NOTE = 'Simulated timing and tyre strategies, not race results.'
+const DISCLAIMER = 'Independent motorsport analysis. Not affiliated with Formula 1 or the FIA.'
 
 export type ExportDriver = {
   code: string
@@ -169,8 +171,14 @@ export const renderComparison = async (comparison: Comparison) => {
   const afterRace = 200 + raceLines.length * 60
   const cardY = afterRace + 80
   const strategyTextY = cardY + 548
-  const footerY = strategyTextY + strategyLines.length * 28 + 48
-  const height = footerY + 100
+  const footerY = strategyTextY + strategyLines.length * 28 + EXPORT_SECTION_GAP
+  const lastBaseline = footerY + 68
+  measure.font = '500 16px "Inter Variable", sans-serif'
+  const metrics = measure.measureText(DISCLAIMER)
+  const descent = Math.max(metrics.actualBoundingBoxDescent || 0, 6)
+  const lastTextBottom = lastBaseline + descent
+  // Outer margin matches the frame inset; keep the same pad inside the frame under the last line.
+  const height = Math.ceil(lastTextBottom + EXPORT_PAD + EXPORT_PAD)
 
   const canvas = document.createElement('canvas')
   canvas.width = EXPORT_WIDTH
@@ -181,10 +189,10 @@ export const renderComparison = async (comparison: Comparison) => {
   ctx.fillStyle = '#0d0f13'
   ctx.fillRect(0, 0, EXPORT_WIDTH, height)
   ctx.fillStyle = '#16191f'
-  ctx.fillRect(36, 36, EXPORT_WIDTH - 72, height - 72)
+  ctx.fillRect(EXPORT_PAD, EXPORT_PAD, EXPORT_WIDTH - EXPORT_PAD * 2, height - EXPORT_PAD * 2)
   ctx.strokeStyle = '#30343e'
   ctx.lineWidth = 2
-  ctx.strokeRect(36, 36, EXPORT_WIDTH - 72, height - 72)
+  ctx.strokeRect(EXPORT_PAD, EXPORT_PAD, EXPORT_WIDTH - EXPORT_PAD * 2, height - EXPORT_PAD * 2)
 
   ctx.fillStyle = '#c0fa54'
   ctx.font = '700 28px "Barlow Condensed", sans-serif'
@@ -250,9 +258,9 @@ export const renderComparison = async (comparison: Comparison) => {
   ctx.fillText(input.sourceNote, 72, footerY + 36)
   ctx.fillStyle = '#6b7280'
   ctx.font = '500 16px "Inter Variable", sans-serif'
-  ctx.fillText('Independent motorsport analysis. Not affiliated with Formula 1 or the FIA.', 72, footerY + 68)
+  ctx.fillText(DISCLAIMER, 72, lastBaseline)
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('PNG encoding failed')
-  return { blob, input, filename: exportFilename(comparison), height, footerY }
+  return { blob, input, filename: exportFilename(comparison), height, footerY, lastTextBottom }
 }

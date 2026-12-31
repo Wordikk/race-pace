@@ -181,6 +181,18 @@ test('export image downloads a PNG of the current comparison', async ({ page }) 
     await downloadExport(page),
     'race-pace-italy-2024-ver-nor-laps-10-35.png'
   )
+
+  await page.goto('/?race=sao-paulo-2026&driverA=44&driverB=77')
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  const longest = await readExportInput(page)
+  expect(longest.race).toContain('São Paulo')
+  expect(longest.drivers.map((driver) => driver.code)).toEqual(['HAM', 'BOT'])
+  expect(longest.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    'race-pace-sao-paulo-2026-ham-bot-laps-1-71.png'
+  )
   await expectHeaderFits(page)
   expect(errors).toEqual([])
 })
