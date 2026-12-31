@@ -10,7 +10,7 @@ An independent project by [Mateusz Kropidłowski](https://mateuszkropidlowski.de
 - API: [race-pace-x8ms.onrender.com](https://race-pace-x8ms.onrender.com/) ([OpenAPI](https://race-pace-x8ms.onrender.com/openapi/v1.json))
 - Default comparison: [Italy 2024 · Leclerc vs Piastri](https://race.mateuszkropidlowski.dev/?race=italy-2024&driverA=16&driverB=81)
 
-The dashboard shows a saved synthetic example while the free API wakes. Public data is `source: synthetic` only. Export image writes a 1200×1400 PNG named `race-pace-<race>-<driverA>-<driverB>-laps-<from>-<to>.png`.
+The dashboard shows a saved synthetic example while the free API wakes. Public data is `source: synthetic` only. Export image writes a 1200-wide PNG sized to the comparison content, named `race-pace-<race>-<driverA>-<driverB>-laps-<from>-<to>.png`.
 
 | Desktop | Mobile |
 | --- | --- |

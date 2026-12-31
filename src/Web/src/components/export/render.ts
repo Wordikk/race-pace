@@ -2,7 +2,7 @@ import { seconds, sourceLabel, time, type Comparison, type Series } from '../../
 import { tyreColors } from '../tyres/tyres'
 
 export const EXPORT_WIDTH = 1200
-export const EXPORT_HEIGHT = 1400
+export const EXPORT_MAX_EMPTY = 48
 export const SYNTHETIC_LABEL = 'Synthetic data'
 export const SYNTHETIC_NOTE = 'Simulated timing and tyre strategies, not race results.'
 
@@ -158,19 +158,33 @@ const drawStrategy = (
 export const renderComparison = async (comparison: Comparison) => {
   const input = exportInput(comparison)
   await document.fonts.ready
+  const measure = document.createElement('canvas').getContext('2d')
+  if (!measure) throw new Error('Canvas is unavailable')
+
+  measure.font = '700 56px "Barlow Condensed", sans-serif'
+  const raceLines = wrap(measure, input.race.toUpperCase(), EXPORT_WIDTH - 160)
+  measure.font = '500 20px "Inter Variable", sans-serif'
+  const strategyLines = wrap(measure, input.strategy, EXPORT_WIDTH - 144)
+
+  const afterRace = 200 + raceLines.length * 60
+  const cardY = afterRace + 80
+  const strategyTextY = cardY + 548
+  const footerY = strategyTextY + strategyLines.length * 28 + 48
+  const height = footerY + 100
+
   const canvas = document.createElement('canvas')
   canvas.width = EXPORT_WIDTH
-  canvas.height = EXPORT_HEIGHT
+  canvas.height = height
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas is unavailable')
 
   ctx.fillStyle = '#0d0f13'
-  ctx.fillRect(0, 0, EXPORT_WIDTH, EXPORT_HEIGHT)
+  ctx.fillRect(0, 0, EXPORT_WIDTH, height)
   ctx.fillStyle = '#16191f'
-  ctx.fillRect(36, 36, EXPORT_WIDTH - 72, EXPORT_HEIGHT - 72)
+  ctx.fillRect(36, 36, EXPORT_WIDTH - 72, height - 72)
   ctx.strokeStyle = '#30343e'
   ctx.lineWidth = 2
-  ctx.strokeRect(36, 36, EXPORT_WIDTH - 72, EXPORT_HEIGHT - 72)
+  ctx.strokeRect(36, 36, EXPORT_WIDTH - 72, height - 72)
 
   ctx.fillStyle = '#c0fa54'
   ctx.font = '700 28px "Barlow Condensed", sans-serif'
@@ -181,16 +195,13 @@ export const renderComparison = async (comparison: Comparison) => {
 
   ctx.fillStyle = '#f4f6fb'
   ctx.font = '700 56px "Barlow Condensed", sans-serif'
-  const raceLines = wrap(ctx, input.race.toUpperCase(), EXPORT_WIDTH - 160)
   raceLines.forEach((line, index) => ctx.fillText(line, 72, 200 + index * 60))
 
-  const afterRace = 200 + raceLines.length * 60
   ctx.fillStyle = '#a4acbb'
   ctx.font = '600 24px "Inter Variable", sans-serif'
   ctx.fillText(`${input.range} · ${input.filtered ? 'Clean laps' : 'All laps'}`, 72, afterRace + 8)
   ctx.fillText(input.lapCounts, 72, afterRace + 44)
 
-  const cardY = afterRace + 80
   const cardW = (EXPORT_WIDTH - 168) / 2
   input.drivers.forEach((driver, index) => {
     const x = 72 + index * (cardW + 24)
@@ -227,11 +238,10 @@ export const renderComparison = async (comparison: Comparison) => {
   drawStrategy(ctx, input.drivers[1], input.from, input.to, 72, cardY + 468, EXPORT_WIDTH - 144)
   ctx.fillStyle = '#a4acbb'
   ctx.font = '500 20px "Inter Variable", sans-serif'
-  wrap(ctx, input.strategy, EXPORT_WIDTH - 144).forEach((line, index) => {
-    ctx.fillText(line, 72, cardY + 548 + index * 28)
+  strategyLines.forEach((line, index) => {
+    ctx.fillText(line, 72, strategyTextY + index * 28)
   })
 
-  const footerY = EXPORT_HEIGHT - 120
   ctx.fillStyle = comparison.race.source === 'synthetic' ? '#fcd34d' : '#a4acbb'
   ctx.font = '700 28px "Inter Variable", sans-serif'
   ctx.fillText(input.sourceLabel, 72, footerY)
@@ -244,5 +254,5 @@ export const renderComparison = async (comparison: Comparison) => {
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('PNG encoding failed')
-  return { blob, input, filename: exportFilename(comparison) }
+  return { blob, input, filename: exportFilename(comparison), height, footerY }
 }

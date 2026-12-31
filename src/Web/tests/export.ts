@@ -1,7 +1,10 @@
 import { expect, type Download, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+
 const EXPORT_WIDTH = 1200
-const EXPORT_HEIGHT = 1400
+const EXPORT_MAX_HEIGHT = 1200
+const EXPORT_MIN_HEIGHT = 900
+const EMPTY_BAND_LIMIT = 80
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 export const readPng = (path: string) => {
@@ -58,28 +61,58 @@ export const expectPngDownload = async (
   expect(path).toBeTruthy()
   const png = readPng(path!)
   expect(png.width).toBe(EXPORT_WIDTH)
-  expect(png.height).toBe(EXPORT_HEIGHT)
-  const visible = await page.evaluate(async (base64) => {
-    const image = new Image()
-    image.src = `data:image/png;base64,${base64}`
-    await image.decode()
-    const canvas = document.createElement('canvas')
-    canvas.width = image.width
-    canvas.height = image.height
-    const context = canvas.getContext('2d')!
-    context.drawImage(image, 0, 0)
-    const pixels = context.getImageData(0, image.height - 140, image.width, 140).data
-    let amber = 0
-    let ink = 0
-    for (let i = 0; i < pixels.length; i += 4) {
-      const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]]
-      if (r > 220 && g > 170 && b < 120) amber += 1
-      if (r + g + b > 80) ink += 1
-    }
-    return { amber, ink, width: image.width, height: image.height }
-  }, png.bytes.toString('base64'))
+  expect(png.height).toBeGreaterThanOrEqual(EXPORT_MIN_HEIGHT)
+  expect(png.height).toBeLessThan(EXPORT_MAX_HEIGHT)
+  const visible = await page.evaluate(
+    async ({ base64, emptyLimit }) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${base64}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const pixels = context.getImageData(0, 0, image.width, image.height).data
+      const isEmpty = (y: number) => {
+        let bright = 0
+        for (let x = 72; x < image.width - 72; x += 4) {
+          const i = (y * image.width + x) * 4
+          if (pixels[i] + pixels[i + 1] + pixels[i + 2] > 90) bright += 1
+        }
+        return bright < 8
+      }
+      let streak = 0
+      let maxEmpty = 0
+      for (let y = 80; y < image.height - 40; y += 1) {
+        if (isEmpty(y)) {
+          streak += 1
+          maxEmpty = Math.max(maxEmpty, streak)
+        } else streak = 0
+      }
+      const footer = context.getImageData(0, image.height - 120, image.width, 120).data
+      let amber = 0
+      let ink = 0
+      for (let i = 0; i < footer.length; i += 4) {
+        const [r, g, b] = [footer[i], footer[i + 1], footer[i + 2]]
+        if (r > 220 && g > 170 && b < 120) amber += 1
+        if (r + g + b > 80) ink += 1
+      }
+      return {
+        amber,
+        ink,
+        width: image.width,
+        height: image.height,
+        maxEmpty,
+        emptyLimit
+      }
+    },
+    { base64: png.bytes.toString('base64'), emptyLimit: EMPTY_BAND_LIMIT }
+  )
   expect(visible.width).toBe(EXPORT_WIDTH)
-  expect(visible.height).toBe(EXPORT_HEIGHT)
+  expect(visible.height).toBe(png.height)
+  expect(visible.height).toBeLessThan(EXPORT_MAX_HEIGHT)
+  expect(visible.maxEmpty).toBeLessThanOrEqual(EMPTY_BAND_LIMIT)
   expect(visible.ink).toBeGreaterThan(200)
   expect(visible.amber).toBeGreaterThan(40)
   return png

@@ -141,6 +141,7 @@ test('export image downloads a PNG of the current comparison', async ({ page }) 
   await choose(page, 'Race', 'British Grand Prix 2024')
   await choose(page, 'Driver A', 'GAS · Pierre Gasly · Alpine')
   await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('DNS')
   await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
   const empty = await readExportInput(page)
   expect(empty.lapCounts).toMatch(/^0 of \d+ laps included$/)
@@ -150,6 +151,35 @@ test('export image downloads a PNG of the current comparison', async ({ page }) 
     page,
     await downloadExport(page),
     `race-pace-britain-2024-${empty.drivers[0].code.toLowerCase()}-${empty.drivers[1].code.toLowerCase()}-laps-1-52.png`
+  )
+
+  await choose(page, 'Race', 'Australian Grand Prix 2025')
+  await choose(page, 'Driver A', 'LEC · Charles Leclerc · Ferrari')
+  await expect(page.getByText('48 of 57 laps included')).toBeVisible()
+  await expect(page.getByText('2 SC/VSC laps')).toBeVisible()
+  const australia = await readExportInput(page)
+  expect(australia.lapCounts).toBe('48 of 57 laps included')
+  expect(australia.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    `race-pace-australia-2025-${australia.drivers[0].code.toLowerCase()}-${australia.drivers[1].code.toLowerCase()}-laps-1-57.png`
+  )
+
+  await choose(page, 'Race', 'Italian Grand Prix 2024')
+  await choose(page, 'Driver A', 'VER · Max Verstappen · Red Bull Racing')
+  await choose(page, 'Driver B', 'NOR · Lando Norris · McLaren')
+  await choose(page, 'First lap', '10')
+  await choose(page, 'Last lap', '35')
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  const range = await readExportInput(page)
+  expect(range.range).toBe('Laps 10–35')
+  expect(range.drivers.map((driver) => driver.code)).toEqual(['VER', 'NOR'])
+  expect(range.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    'race-pace-italy-2024-ver-nor-laps-10-35.png'
   )
   await expectHeaderFits(page)
   expect(errors).toEqual([])
