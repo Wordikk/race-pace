@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { Classification, Comparison, Race, Series } from '../src/data'
+import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import { choose, picker } from './picker'
 
 const races: Race[] = [
@@ -272,8 +273,9 @@ test('keeps the present side when the other driver is missing after a race chang
   await expect(picker(page, 'Driver B')).toContainText('Charles Leclerc')
   await choose(page, 'Race', 'Belgian Grand Prix 2026')
   await expect(page.getByText('RIC is not in this race.')).toBeVisible()
+  await expect(picker(page, 'Driver A')).toContainText('Oscar Piastri')
   await expect(picker(page, 'Driver B')).toContainText('Charles Leclerc')
-  await expect(picker(page, 'Driver A')).not.toContainText('Charles Leclerc')
+  await expect(page).toHaveURL(/driverA=81/)
   await expect(page).toHaveURL(/driverB=16/)
 
   await page.goto('/?race=italy-2024&driverA=16&driverB=3')
@@ -282,8 +284,9 @@ test('keeps the present side when the other driver is missing after a race chang
   await choose(page, 'Race', 'Belgian Grand Prix 2026')
   await expect(page.getByText('RIC is not in this race.')).toBeVisible()
   await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
-  await expect(picker(page, 'Driver B')).not.toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver B')).toContainText('Oscar Piastri')
   await expect(page).toHaveURL(/driverA=16/)
+  await expect(page).toHaveURL(/driverB=81/)
 
   await page.goto('/?race=italy-2024&driverA=3&driverB=4')
   await expect(picker(page, 'Driver A')).toContainText('Daniel Ricciardo')
@@ -311,6 +314,38 @@ test('same pair list fetches only when expanded and isolates a failed race', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+const mockTime = (lap: number, number: number) =>
+  lap === 12 && number === 16 ? null : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
+
+test('gap chart uses lap 1, ignores chart on the API, and stops after a missing time', async ({ page }) => {
+  const compareUrls: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/compare?')) compareUrls.push(request.url())
+  })
+  await mock(page)
+  await page.goto('/?from=5&to=10&chart=gap')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  let expected = 0
+  for (let lap = 1; lap <= 5; lap++) expected += mockTime(lap, 16)! - mockTime(lap, 81)!
+  const label = `${expected > 0 ? '+' : expected < 0 ? '-' : ''}${(Math.abs(expected) / 1000).toFixed(3)}s`
+  await expect(page.getByLabel('Gap chart cursor')).toBeVisible()
+  await page.getByLabel('Gap chart cursor').fill('5')
+  await expect(page.getByText(`Gap ${label}`)).toBeVisible()
+  expect(compareUrls.some((url) => url.includes('from=1') && url.includes('to=10') && !url.includes('chart='))).toBe(
+    true
+  )
+  expect(compareUrls.every((url) => !url.includes('chart='))).toBe(true)
+  await page.goto('/?chart=gap')
+  await expect(page.locator('[data-gap-lap="11"]')).toHaveCount(1)
+  await expect(page.locator('[data-gap-lap="12"]')).toHaveCount(0)
+  await expect(page.getByText('The gap stops at lap 12 because a lap time is missing.')).toBeVisible()
+  await page.getByRole('button', { name: 'Lap times', exact: true }).click()
+  await expect(page.getByLabel('Lap chart cursor')).toBeVisible()
+  await expect(page).not.toHaveURL(/chart=gap/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('an unknown race is not reported as an API failure', async ({ page }) => {
   await mock(page)
   await page.goto('/?race=not-a-race')
@@ -319,4 +354,52 @@ test('an unknown race is not reported as an API failure', async ({ page }) => {
   await page.getByRole('button', { name: 'Open default comparison' }).click()
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
   await expect(page.getByText('Simulated timing and tyre strategies, not race results.')).toBeVisible()
+})
+
+test('export image works for the saved example and disables while a selection loads', async ({ page }) => {
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await mock(page, { hold })
+  await expect(page.getByText(/Saved example/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await expectHeaderFits(page)
+  const saved = await readExportInput(page)
+  expect(saved.sourceLabel).toBe('Synthetic data')
+  expect(saved.lapCounts).toBe('49 of 53 laps included')
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-53.png')
+  await choose(page, 'Driver B', 'NOR · Lando Norris · McLaren')
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeDisabled()
+  release()
+  await expect(page.getByRole('heading', { name: 'NOR', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-nor-laps-1-53.png')
+})
+
+test('export image covers a partial range, an empty result and a render failure', async ({ page }) => {
+  await mock(page)
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await choose(page, 'Last lap', '10')
+  await expect(page.getByText('9 of 10 laps included')).toBeVisible()
+  const partial = await readExportInput(page)
+  expect(partial.range).toBe('Laps 1–10')
+  expect(partial.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-10.png')
+
+  await choose(page, 'Last lap', '1')
+  await expect(page.getByText('No common laps')).toBeVisible()
+  const empty = await readExportInput(page)
+  expect(empty.lapCounts).toBe('0 of 1 laps included')
+  expect(empty.medians).toEqual(['—', '—'])
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-1.png')
+
+  await page.evaluate(() => {
+    HTMLCanvasElement.prototype.toBlob = function (callback) {
+      callback(null)
+    }
+  })
+  await page.getByRole('button', { name: 'Export image' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Could not export the image.')
+  await expectHeaderFits(page)
 })

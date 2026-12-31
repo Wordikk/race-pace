@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Chart } from './components/analysis/gap'
 
 export type Race = {
   id: string
@@ -59,6 +60,7 @@ type Selection = {
   from: number
   to: number
   filtered: boolean
+  chart: Chart
 }
 type CarriedPair = { race: string; driverA?: string; driverB?: string }
 
@@ -112,8 +114,25 @@ const useResource = <T>(url: string | undefined, attempt: number): { data?: T; f
   return state && state.url === url && state.attempt === attempt ? state : {}
 }
 
-const queryFor = (selection: Selection) =>
-  new URLSearchParams(Object.entries(selection).map(([key, value]) => [key, String(value)]))
+const pageQuery = (selection: Selection) => {
+  const query = new URLSearchParams({
+    race: selection.race,
+    driverA: String(selection.driverA),
+    driverB: String(selection.driverB),
+    from: String(selection.from),
+    to: String(selection.to),
+    filtered: String(selection.filtered)
+  })
+  if (selection.chart === 'gap') query.set('chart', 'gap')
+  return query
+}
+
+const apiQuery = (selection: Selection) => {
+  const query = pageQuery(selection)
+  query.delete('race')
+  query.delete('chart')
+  return query
+}
 
 // Resolve a raw query value to a driver that is actually in this race. Missing codes
 // stay unresolved here so the other side can keep its slot.
@@ -189,6 +208,7 @@ export const useComparison = () => {
     return Number.isInteger(value) && value > 0 && value <= (race?.totalLaps ?? 0) ? value : fallback
   }
   const from = lap('from', 1)
+  const chart: Chart = params.get('chart') === 'gap' ? 'gap' : 'laps'
   const selection =
     race && driverA !== undefined && driverB !== undefined
       ? {
@@ -197,13 +217,25 @@ export const useComparison = () => {
           driverB,
           from,
           to: Math.max(from, lap('to', race.totalLaps)),
-          filtered: params.get('filtered') !== 'false'
+          filtered: params.get('filtered') !== 'false',
+          chart
         }
       : undefined
-  const query = selection && queryFor(selection)
-  const shareUrl = `${location.origin}${location.pathname}?${query}`
-  query?.delete('race')
+  const query = selection && apiQuery(selection)
+  const shareUrl = selection ? `${location.origin}${location.pathname}?${pageQuery(selection)}` : ''
   const result = useResource<Comparison>(query && `${path}/compare?${query}`, attempt)
+  const needGapPrefix = Boolean(selection && chart === 'gap' && selection.from > 1)
+  const gapQuery =
+    needGapPrefix && selection
+      ? new URLSearchParams({
+          driverA: String(selection.driverA),
+          driverB: String(selection.driverB),
+          from: '1',
+          to: String(selection.to),
+          filtered: 'false'
+        })
+      : undefined
+  const gapResult = useResource<Comparison>(gapQuery && `${path}/compare?${gapQuery}`, attempt)
   const classified = useResource<Classification>(known ? `${path}/classification` : undefined, attempt)
   const classification =
     classified.data?.race.id === raceId && classified.data.race.source === race?.source
@@ -233,7 +265,27 @@ export const useComparison = () => {
       ? retained.current
       : undefined
   const comparison = fresh ?? reusable
-  const failed = Boolean(catalog.failed || (known && (roster.failed || result.failed || (result.data && !live))))
+  const gapLive =
+    gapResult.data &&
+    selection &&
+    gapResult.data.race.id === raceId &&
+    gapResult.data.driverA.number === driverA &&
+    gapResult.data.driverB.number === driverB &&
+    gapResult.data.from === 1 &&
+    gapResult.data.to === selection.to
+      ? gapResult.data
+      : undefined
+  const gapSource =
+    chart !== 'gap' || !comparison
+      ? undefined
+      : selection && selection.from === 1 && comparison.from === 1
+        ? comparison
+        : gapLive
+  const ready = Boolean(fresh)
+  const failed = Boolean(
+    catalog.failed ||
+      (known && (roster.failed || result.failed || (result.data && !live) || (needGapPrefix && gapResult.failed)))
+  )
   const settled = Boolean(catalog.data || catalog.failed)
   const empty = settled && Boolean(races && (!race || (drivers && drivers.length < 2)))
 
@@ -255,7 +307,7 @@ export const useComparison = () => {
     const rawA = params.get('driverA')
     const rawB = params.get('driverB')
     if ((!rawA || numericId(rawA)) && (!rawB || numericId(rawB))) return
-    const next = queryFor(selection).toString()
+    const next = pageQuery(selection).toString()
     if (location.search.slice(1) === next) return
     history.replaceState(null, '', `?${next}`)
     setSearch(location.search)
@@ -280,19 +332,20 @@ export const useComparison = () => {
     setMissing([])
     if (changes.race) {
       const target = races?.find((item) => item.id === changes.race)
-      const next = queryFor({
+      const next = pageQuery({
         race: changes.race,
         driverA: changes.driverA ?? selection?.driverA ?? defaultDrivers.driverA,
         driverB: changes.driverB ?? selection?.driverB ?? defaultDrivers.driverB,
         from: changes.from ?? 1,
         to: changes.to ?? target?.totalLaps ?? selection?.to ?? 1,
-        filtered: changes.filtered ?? selection?.filtered ?? true
+        filtered: changes.filtered ?? selection?.filtered ?? true,
+        chart: changes.chart ?? selection?.chart ?? 'laps'
       })
       history.pushState(null, '', `?${next}`)
       setSearch(location.search)
       return
     }
-    const next = selection ? queryFor({ ...selection, ...changes }) : new URLSearchParams()
+    const next = selection ? pageQuery({ ...selection, ...changes }) : new URLSearchParams()
     history.pushState(null, '', `?${next}`)
     setSearch(location.search)
   }
@@ -304,12 +357,14 @@ export const useComparison = () => {
     selection,
     comparison,
     classification,
+    gapSource,
     shareUrl,
     navigate,
     empty,
     failed,
     preview,
     missing,
+    ready,
     retry: () => setAttempt((value) => value + 1)
   }
 }
@@ -321,6 +376,7 @@ export const time = (ms: number | null) =>
     ? '—'
     : `${Math.floor(ms / 60000)}:${ms % 60000 < 10000 ? '0' : ''}${decimalSeconds(ms % 60000)}`
 export const seconds = (ms: number) => `${decimalSeconds(ms)}s`
+export const sourceLabel = (source: Race['source']) => (source === 'synthetic' ? 'Synthetic data' : 'Data · OpenF1')
 export const neutralizationLabel = (kind: Neutralized) => (kind === 'sc' ? 'SC' : kind === 'vsc' ? 'VSC' : null)
 export const sampleLabel = (included: boolean, neutralized: Neutralized) => {
   const sample = included ? 'Included' : 'Excluded'

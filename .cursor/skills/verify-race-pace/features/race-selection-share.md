@@ -28,8 +28,8 @@ Preconditions:
 - **Swap.** Run `control-race-pace browser click --role button --name "Swap drivers"`. Driver A and Driver B exchange.
 - **Share.** Run `control-race-pace browser click --role button --name "Share view"`. The button text becomes `Copied` when the clipboard write succeeds; otherwise a `Copy view URL` field appears.
 - **Restore.** Open the copied URL. The dashboard returns to Australian Grand Prix 2025 and `48 of 57 laps included`.
-- **Mapped drive.** Run `control-race-pace drive race-selection-share`. It changes the race, shares, asserts the URL keys, opens the link, and screenshots the restored view on desktop and mobile.
-- **Proof.** Screenshot shows the restored race name. The share URL contains `race=australia-2025`, `driverA=`, `driverB=`, `from=`, `to=`, and `filtered=`.
+- **Mapped drive.** Run `control-race-pace drive race-selection-share`. It changes the race to Australian Grand Prix 2025, sets Driver A to Norris and First lap to 5, shares, asserts the exact URL values, opens the link, and screenshots the restored view on desktop and mobile.
+- **Proof.** Screenshot shows the restored race name. The share URL is `race=australia-2025`, `driverA=4`, `driverB=81`, `from=5`, `to=57`, and `filtered=true`.
 
 ## Gotchas
 

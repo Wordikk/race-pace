@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import { choose, picker } from './picker'
 
 test('real API replaces the preview and restores a custom comparison', async ({ page }) => {
@@ -167,5 +168,160 @@ test('unknown race, same team, missing time and a single lap stay distinct', asy
     await page.setViewportSize({ width, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+  expect(errors).toEqual([])
+})
+
+test('gap chart counts from lap 1, flips on swap, and restores from the share URL', async ({ page, context }) => {
+  const errors: string[] = []
+  const compareUrls: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('request', (request) => {
+    if (request.url().includes('/compare?')) compareUrls.push(request.url())
+  })
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81&from=53&to=53&chart=gap')
+  await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.locator('[data-gap-lap="53"]')).toHaveCount(1)
+  await expect(page.getByText('Gap -7.468s')).toBeVisible()
+  expect(compareUrls.every((url) => !url.includes('chart='))).toBe(true)
+  expect(compareUrls.some((url) => url.includes('from=1'))).toBe(true)
+  await page.getByRole('button', { name: 'Swap drivers' }).click()
+  await expect(page.getByText('Gap +7.468s')).toBeVisible()
+  await page.goto('/?race=australia-2025&driverA=16&driverB=81&chart=gap')
+  await expect(page.getByText('48 of 57 laps included')).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.locator('[data-neutralization="vsc"]').first()).toBeVisible()
+  await expect(page.getByText('VSC').first()).toBeVisible()
+  await page.goto('/?race=italy-2024&driverA=16&driverB=24&chart=gap')
+  await expect(page.locator('[data-gap-lap="6"]')).toHaveCount(1)
+  await expect(page.locator('[data-gap-lap="7"]')).toHaveCount(0)
+  await expect(page.getByText('The gap stops at lap 7 because a lap time is missing.')).toBeVisible()
+  await page.goto('/?race=britain-2024&driverA=10&driverB=16&chart=gap')
+  await expect(page.getByText('GAS did not start. There is no gap to plot.')).toBeVisible()
+  await expect(page.locator('[data-gap-lap]')).toHaveCount(0)
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page).toHaveURL(/chart=gap/)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('button', { name: 'Share view' }).click()
+  await expect(page.getByText('Copied')).toBeVisible()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toContain('chart=gap')
+  await page.goto(link)
+  await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  expect(errors).toEqual([])
+})
+
+test('export image downloads a PNG of the current comparison', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  await expectHeaderFits(page)
+  const italy = await readExportInput(page)
+  expect(italy.race).toContain('Italian Grand Prix')
+  expect(italy.drivers.map((driver) => driver.code)).toEqual(['LEC', 'PIA'])
+  expect(italy.range).toBe('Laps 1–53')
+  expect(italy.lapCounts).toBe('46 of 53 laps included')
+  expect(italy.medians[0]).not.toBe('—')
+  expect(italy.strategy).toContain('LEC')
+  expect(italy.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-53.png')
+
+  await choose(page, 'Race', 'Abu Dhabi Grand Prix 2024')
+  await choose(page, 'Driver A', 'NOR · Lando Norris · McLaren')
+  await choose(page, 'Last lap', '10')
+  await expect(page.getByText('9 of 10 laps included')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  const partial = await readExportInput(page)
+  expect(partial.range).toBe('Laps 1–10')
+  expect(partial.lapCounts).toBe('9 of 10 laps included')
+  expect(partial.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    `race-pace-abu-dhabi-2024-${partial.drivers[0].code.toLowerCase()}-${partial.drivers[1].code.toLowerCase()}-laps-1-10.png`
+  )
+
+  await choose(page, 'Race', 'British Grand Prix 2024')
+  await choose(page, 'Driver A', 'GAS · Pierre Gasly · Alpine')
+  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('DNS')
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  const empty = await readExportInput(page)
+  expect(empty.lapCounts).toMatch(/^0 of \d+ laps included$/)
+  expect(empty.medians).toEqual(['—', '—'])
+  expect(empty.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    `race-pace-britain-2024-${empty.drivers[0].code.toLowerCase()}-${empty.drivers[1].code.toLowerCase()}-laps-1-52.png`
+  )
+
+  await choose(page, 'Race', 'Australian Grand Prix 2025')
+  await choose(page, 'Driver A', 'LEC · Charles Leclerc · Ferrari')
+  await expect(page.getByText('48 of 57 laps included')).toBeVisible()
+  await expect(page.getByText('2 SC/VSC laps')).toBeVisible()
+  const australia = await readExportInput(page)
+  expect(australia.lapCounts).toBe('48 of 57 laps included')
+  expect(australia.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    `race-pace-australia-2025-${australia.drivers[0].code.toLowerCase()}-${australia.drivers[1].code.toLowerCase()}-laps-1-57.png`
+  )
+
+  await choose(page, 'Race', 'Italian Grand Prix 2024')
+  await choose(page, 'Driver A', 'VER · Max Verstappen · Red Bull Racing')
+  await choose(page, 'Driver B', 'NOR · Lando Norris · McLaren')
+  await choose(page, 'First lap', '10')
+  await choose(page, 'Last lap', '35')
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  const range = await readExportInput(page)
+  expect(range.range).toBe('Laps 10–35')
+  expect(range.drivers.map((driver) => driver.code)).toEqual(['VER', 'NOR'])
+  expect(range.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    'race-pace-italy-2024-ver-nor-laps-10-35.png'
+  )
+
+  await page.goto('/?race=sao-paulo-2026&driverA=44&driverB=77')
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  const longest = await readExportInput(page)
+  expect(longest.race).toContain('São Paulo')
+  expect(longest.drivers.map((driver) => driver.code)).toEqual(['HAM', 'BOT'])
+  expect(longest.sourceLabel).toBe('Synthetic data')
+  await expectPngDownload(
+    page,
+    await downloadExport(page),
+    'race-pace-sao-paulo-2026-ham-bot-laps-1-71.png'
+  )
+  await expectHeaderFits(page)
+  expect(errors).toEqual([])
+})
+
+test('export image stays the same while the Gap chart is shown', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  const laps = await readExportInput(page)
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
+  const gap = await readExportInput(page)
+  expect(gap).toEqual(laps)
+  await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-53.png')
+  await expectHeaderFits(page)
   expect(errors).toEqual([])
 })
