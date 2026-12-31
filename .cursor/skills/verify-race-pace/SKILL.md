@@ -29,7 +29,7 @@ export PATH="$PWD/.cursor/skills/verify-race-pace/bin:$HOME/.dotnet:$PATH"
 
 ## Launch
 
-Local verification owns its processes. Two stacks can run side by side if each run has its own `RACEPACE_RUN_ID` and free ports. Do not drive `localhost:5173` or `:5050` unless this run started them. Do not attach to a teammate's `npm run dev`.
+Local verification owns its processes. One checkout holds one Launch. A second Launch in the same directory fails immediately and names the run that holds it. Parallel stacks need a separate git worktree, each with its own `RACEPACE_RUN_ID` and free ports. Do not drive `localhost:5173` or `:5050` unless this run started them. Do not attach to a teammate's `npm run dev`.
 
 ```sh
 export RACEPACE_RUN_ID="verify-$(date +%s)"
@@ -39,18 +39,20 @@ control-race-pace launch
 
 Launch:
 
-1. Installs `src/Web` npm deps if `playwright` is missing.
-2. Picks free ports (defaults near `15050` and `15173`) and refuses a taken port.
-3. Starts `dotnet run --project src/Api -c Release` with `ASPNETCORE_ENVIRONMENT=Production`, `ASPNETCORE_URLS=http://127.0.0.1:<apiPort>`, and CORS for the verification dashboard origin.
-4. Waits until `GET /health` is `Healthy` **and** Italy compare returns `sampleSize` 46, `deltaMs` −2.5, and `finishStatus`. Health alone is not ready.
-5. Starts Vite on `127.0.0.1:<webPort>` with `VITE_API_BASE_URL` pointing at that API.
-6. Starts the Playwright browser host used by `control-race-pace browser` and `drive`.
+1. Refuses to start when another run still holds this checkout.
+2. Installs `src/Web` npm deps if `playwright` is missing.
+3. Picks free ports (defaults near `15050` and `15173`) and refuses a taken port.
+4. Writes run state, then records each PID as soon as that process starts.
+5. Starts `dotnet run --project src/Api -c Release` with `ASPNETCORE_ENVIRONMENT=Production`, `ASPNETCORE_URLS=http://127.0.0.1:<apiPort>`, and CORS for the verification dashboard origin.
+6. Waits until `GET /health` is `Healthy` **and** Italy compare returns `sampleSize` 46, `deltaMs` −2.5, and `finishStatus`. Health alone is not ready.
+7. Starts Vite on `127.0.0.1:<webPort>` with `VITE_API_BASE_URL` pointing at that API.
+8. Starts the Playwright browser host used by `control-race-pace browser` and `drive`.
 
 Ready means the printed `READY` line, API URL, dashboard URL, and evidence directory. First `dotnet run` compiles; allow up to three minutes.
 
 Live checks do not launch production. They only read `https://race.mateuszkropidlowski.dev/` and `https://race-pace-x8ms.onrender.com/`.
 
-Teardown is **Cleanup**. After a failed launch, run cleanup before retrying.
+Teardown is **Cleanup**. After a failed launch, run cleanup before retrying. Cleanup can stop a partial launch because the PIDs are already in run state.
 
 ## Doctor
 
@@ -151,7 +153,9 @@ control-race-pace cleanup
 control-race-pace cleanup --all-runs
 ```
 
-Cleanup kills only the PIDs recorded for **this** `RACEPACE_RUN_ID`: Launch API, Vite, and browser host, plus any Chromium/browser host started by Doctor or `--live` drives for that same run. It does not stop another parallel run's browsers. Pass `--all-runs` only when you intentionally want every remembered live browser removed (orphans from crashed Doctor/drive processes across runs). A failing Doctor or drive still stops the browser it started. Cleanup never kills by process name (`dotnet`, `node`, `chrome`). It deletes `/tmp/race-pace-verify/$RACEPACE_RUN_ID/scratch` and leaves `$RACEPACE_EVIDENCE` in place. After cleanup, confirm the screenshots and mismatch transcripts still exist.
+Cleanup kills only the PIDs recorded for **this** run: Launch API, Vite, and browser host, plus any Chromium/browser host started by Doctor or `--live` drives for that same run. It does not stop another parallel run's browsers. Pass `--all-runs` only when you intentionally want every remembered live browser removed (orphans from crashed Doctor/drive processes across runs). A failing Doctor or drive still stops the browser it started. Cleanup never kills by process name (`dotnet`, `node`, `chrome`). It deletes `/tmp/race-pace-verify/$RACEPACE_RUN_ID/scratch` and leaves `$RACEPACE_EVIDENCE` in place. After cleanup, confirm the screenshots and mismatch transcripts still exist.
+
+Set `RACEPACE_RUN_ID` before Cleanup. If it is unset, Cleanup uses the single active run. If two or more runs are active, Cleanup exits non-zero and lists those run ids. It does not fall back to `/tmp/race-pace-verify/current`.
 
 If launch failed halfway, still run cleanup so ports are not stranded.
 
@@ -167,9 +171,10 @@ All helpers live under `.cursor/skills/verify-race-pace/` and are invoked throug
 | `control-race-pace mismatch` | Same live comparison; `--api-fixture` for old API |
 | `control-race-pace drive <feature-id>` | Mapped feature, desktop and mobile shots |
 | `control-race-pace browser …` | Stepwise Playwright actions |
-| `control-race-pace cleanup` | Stop this run; keep evidence |
+| `control-race-pace cleanup` | Stop this run; keep evidence. Without `RACEPACE_RUN_ID`, refuses unless exactly one run is active |
 | `control-race-pace cleanup --all-runs` | Stop every remembered live browser across runs |
 | `control-race-pace tests` | Local tests that must pass before push |
+| `node .cursor/skills/verify-race-pace/scripts/prove-cleanup-locks.mjs` | Script proof for checkout occupancy, cleanup run selection, and locked registry writes |
 
 Fixture of the pre-`finishStatus` API: `fixtures/old-api/` (`openapi.json`, Italy compare/classification, Australia compare with sample 50). Use it only as a mismatch oracle.
 
