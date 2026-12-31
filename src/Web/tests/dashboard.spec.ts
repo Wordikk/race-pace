@@ -17,7 +17,8 @@ const races: Race[] = [
   { id: 'italy-2024', name: 'Italian Grand Prix', year: 2024, totalLaps: 53, source: 'synthetic' },
   { id: 'britain-2024', name: 'British Grand Prix', year: 2024, totalLaps: 52, source: 'openf1' },
   { id: 'belgium-2026', name: 'Belgian Grand Prix', year: 2026, totalLaps: 44, source: 'synthetic' },
-  { id: 'australia-2025', name: 'Australian Grand Prix', year: 2025, totalLaps: 57, source: 'synthetic' }
+  { id: 'australia-2025', name: 'Australian Grand Prix', year: 2025, totalLaps: 57, source: 'synthetic' },
+  { id: 'abu-dhabi-2024', name: 'Abu Dhabi Grand Prix', year: 2024, totalLaps: 58, source: 'synthetic' }
 ]
 const drivers = [
   { number: 16, code: 'LEC', name: 'Charles Leclerc', color: '#f44354', team: 'Ferrari', finishStatus: 'finished' as const },
@@ -26,7 +27,9 @@ const drivers = [
   { number: 1, code: 'VER', name: 'Max Verstappen', color: '#3671c6', team: 'Red Bull', finishStatus: 'finished' as const },
   { number: 3, code: 'RIC', name: 'Daniel Ricciardo', color: '#6692ff', team: 'RB', finishStatus: 'finished' as const },
   { number: 22, code: 'TSU', name: 'Yuki Tsunoda', color: '#6692ff', team: 'RB', finishStatus: 'dnf' as const },
-  { number: 10, code: 'GAS', name: 'Pierre Gasly', color: '#0093cc', team: 'Alpine', finishStatus: 'finished' as const }
+  { number: 10, code: 'GAS', name: 'Pierre Gasly', color: '#0093cc', team: 'Alpine', finishStatus: 'finished' as const },
+  { number: 20, code: 'MAG', name: 'Kevin Magnussen', color: '#b6babd', team: 'Haas', finishStatus: 'dsq' as const },
+  { number: 77, code: 'BOT', name: 'Valtteri Bottas', color: '#52e252', team: 'Sauber', finishStatus: 'dnf' as const }
 ]
 const belgiumDrivers = [
   drivers[0],
@@ -37,8 +40,21 @@ const belgiumDrivers = [
 const britainDrivers = drivers.map((driver) =>
   driver.code === 'GAS' ? { ...driver, finishStatus: 'dns' as const } : driver
 )
+const abuDhabiDrivers = [
+  drivers[0],
+  drivers[1],
+  drivers.find((driver) => driver.code === 'BOT')!
+]
 const rosterFor = (raceId: string) =>
-  raceId === 'belgium-2026' ? belgiumDrivers : raceId === 'britain-2024' ? britainDrivers : drivers
+  raceId === 'belgium-2026'
+    ? belgiumDrivers
+    : raceId === 'britain-2024'
+      ? britainDrivers
+      : raceId === 'abu-dhabi-2024'
+        ? abuDhabiDrivers
+        : drivers
+const lastTimedLap = (race: Race, driver: { code: string }) =>
+  race.id === 'abu-dhabi-2024' && driver.code === 'BOT' ? 29 : race.totalLaps
 const comparison = (race: Race, params: URLSearchParams): Comparison => {
   const roster = rosterFor(race.id)
   const from = Number(params.get('from') || 1)
@@ -47,26 +63,21 @@ const comparison = (race: Race, params: URLSearchParams): Comparison => {
   const series = (number: number): Series => {
     const driver = roster.find((item) => item.number === number)!
     const dns = driver.finishStatus === 'dns'
+    const lastLap = lastTimedLap(race, driver)
     const laps = Array.from({ length: to - from + 1 }, (_, i) => {
       const lap = from + i
       const neutralized = race.id === 'britain-2024' && (lap === 30 || lap === 31) ? ('vsc' as const) : null
-      const included = !dns && lap !== 12 && (!filtered || (![1, 20, 21].includes(lap) && !neutralized))
-      const timeMs = dns
-        ? null
-        : lap === 12 && number === 16
+      const timeMs =
+        dns || lap > lastLap
           ? null
-          : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
-      return { lap, included, timeMs, neutralized }
+          : lap === 12 && number === 16 && race.id !== 'abu-dhabi-2024'
+            ? null
+            : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
+      return { lap, included: false, timeMs, neutralized }
     })
-    const times = laps
-      .flatMap((item) => (item.included && item.timeMs !== null ? [item.timeMs] : []))
-      .sort((a, b) => a - b)
-    const medianMs = times.length
-      ? (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2
-      : null
     return {
       ...driver,
-      medianMs,
+      medianMs: null,
       laps,
       pits:
         number === 4
@@ -90,6 +101,24 @@ const comparison = (race: Race, params: URLSearchParams): Comparison => {
   }
   const driverA = series(Number(params.get('driverA') || 16))
   const driverB = series(Number(params.get('driverB') || 81))
+  const pits = new Set([...driverA.pits, ...driverB.pits].map((pit) => pit.lap))
+  for (let index = 0; index < driverA.laps.length; index++) {
+    const lap = driverA.laps[index]
+    const other = driverB.laps[index]
+    const excluded =
+      filtered && (lap.lap === 1 || pits.has(lap.lap) || pits.has(lap.lap - 1) || Boolean(lap.neutralized))
+    const included = lap.timeMs !== null && other.timeMs !== null && !excluded
+    lap.included = included
+    other.included = included
+  }
+  for (const driver of [driverA, driverB]) {
+    const times = driver.laps
+      .flatMap((item) => (item.included && item.timeMs !== null ? [item.timeMs] : []))
+      .sort((a, b) => a - b)
+    driver.medianMs = times.length
+      ? (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2
+      : null
+  }
   const sampleSize = driverA.laps.filter((lap, index) => lap.included && driverB.laps[index]?.included).length
   return {
     race,
@@ -465,6 +494,43 @@ test('same pair list fetches only when expanded and isolates a failed race', asy
 
 const mockTime = (lap: number, number: number) =>
   lap === 12 && number === 16 ? null : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
+
+test('a DNF keeps the remaining driver on the chart and marks the last timed lap', async ({ page }) => {
+  await mock(page, { path: '/?race=abu-dhabi-2024&driverA=77&driverB=16' })
+  const sample = page.getByText(/of 58 laps included/)
+  await expect(sample).toBeVisible()
+  const sampleText = (await sample.innerText()).trim()
+  const deltaText = (await page.getByRole('region', { name: 'Pace summary' }).innerText()).trim()
+  await expect(page.locator('[data-finish="dnf"]')).toBeVisible()
+  await expect(page.locator('[data-finish="dnf"]')).toHaveAttribute('data-lap', '29')
+  await expect(page.getByText('BOT').locator('..').getByText('DNF').first()).toBeVisible()
+  await expect(page.locator('[data-driver="LEC"][data-lap="40"]')).toBeVisible()
+  await expect(page.locator('[data-driver="BOT"][data-lap="40"]')).toHaveCount(0)
+  await expect(page.locator('[data-driver="LEC"][data-lap="40"]')).toHaveAttribute('data-counted', 'false')
+  await expect(page.locator('#method')).not.toContainText('drops that lap')
+  const chart = page.getByLabel('Lap chart cursor')
+  await chart.fill('40')
+  await expect(chart).toHaveValue('40')
+  await chart.press('ArrowRight')
+  await expect(chart).toHaveValue('41')
+  await expect(page.locator('span.font-bold.text-lime')).toHaveText('Lap 41')
+  await expect(sample).toHaveText(sampleText)
+  expect((await page.getByRole('region', { name: 'Pace summary' }).innerText()).trim()).toContain(
+    sampleText
+  )
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-gap-lap="29"]')).toHaveCount(1)
+  await expect(page.locator('[data-gap-lap="30"]')).toHaveCount(0)
+  await expect(page.locator('[data-finish="dnf"]')).toHaveAttribute('data-lap', '29')
+  await expect(page.getByText(/of 58 laps included/)).toHaveText(sampleText)
+  expect(deltaText).toContain(sampleText)
+  await page.goto('/?race=italy-2024&driverA=20&driverB=16')
+  await expect(page.locator('[data-finish="dsq"]')).toBeVisible()
+  await expect(page.locator('[data-finish="dsq"]')).toHaveAttribute('data-lap', '53')
+  await expect(page.locator('[data-driver="LEC"][data-lap="53"]')).toBeVisible()
+  await expect(page.locator('[data-driver="MAG"][data-lap="53"]')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
 
 test('gap chart uses lap 1, ignores chart on the API, and stops after a missing time', async ({ page }) => {
   const compareUrls: string[] = []
