@@ -53,7 +53,7 @@ const rosterFor = (raceId: string) =>
       : raceId === 'abu-dhabi-2024'
         ? abuDhabiDrivers
         : drivers
-const lastTimedLap = (race: Race, driver: (typeof drivers)[number]) =>
+const lastTimedLap = (race: Race, driver: { code: string }) =>
   race.id === 'abu-dhabi-2024' && driver.code === 'BOT' ? 29 : race.totalLaps
 const comparison = (race: Race, params: URLSearchParams): Comparison => {
   const roster = rosterFor(race.id)
@@ -70,7 +70,7 @@ const comparison = (race: Race, params: URLSearchParams): Comparison => {
       const timeMs =
         dns || lap > lastLap
           ? null
-          : lap === 12 && number === 16
+          : lap === 12 && number === 16 && race.id !== 'abu-dhabi-2024'
             ? null
             : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
       return { lap, included: false, timeMs, neutralized }
@@ -513,7 +513,7 @@ test('a DNF keeps the remaining driver on the chart and marks the last timed lap
   await expect(chart).toHaveValue('40')
   await chart.press('ArrowRight')
   await expect(chart).toHaveValue('41')
-  await expect(page.getByText('Lap 41')).toBeVisible()
+  await expect(page.locator('span.font-bold.text-lime')).toHaveText('Lap 41')
   await expect(sample).toHaveText(sampleText)
   expect((await page.getByRole('region', { name: 'Pace summary' }).innerText()).trim()).toContain(
     sampleText
