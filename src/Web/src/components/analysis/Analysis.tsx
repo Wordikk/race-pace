@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { neutralizationLabel, time, type Comparison } from '../../data'
 import { Compound } from '../tyres/Compound'
+import { ChartToggle } from './ChartToggle'
+import { GapPlot } from './GapPlot'
+import { gapTrace, signedSeconds, type Chart } from './gap'
 import { LapTable } from './LapTable'
 import { Plot } from './Plot'
 import { Strategy } from './Strategy'
@@ -11,18 +14,29 @@ export const Analysis = ({
   value,
   fullRace,
   fullRaceFailed,
-  onSelectStint
+  onSelectStint,
+  chart,
+  gapSource,
+  onChart
 }: {
   value: Comparison
   fullRace?: Comparison
   fullRaceFailed?: boolean
   onSelectStint: (from: number, to: number) => void
+  chart: Chart
+  gapSource?: Comparison
+  onChart: (chart: Chart) => void
 }) => {
   const { driverA, driverB, from, to } = value
   const [lap, select] = useState(() => driverA.laps.find((item) => item.included)?.lap ?? from)
   const cursor = { value, lap, select }
+  const gap = chart === 'gap' && gapSource ? gapTrace(gapSource.driverA, gapSource.driverB, from, to) : undefined
+  const gapAtLap = gap?.points.find((point) => point.lap === lap)?.gapMs
   return (
     <>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <ChartToggle chart={chart} onChange={onChart} />
+      </div>
       <div className="mt-4 flex flex-wrap items-center gap-3 text-sm sm:gap-6">
         <div className="flex items-center rounded-lg border border-edge bg-ink">
           <button
@@ -52,31 +66,46 @@ export const Analysis = ({
             .join(' · ')}
         </span>
         <div className="flex w-full flex-wrap gap-4 md:w-auto md:gap-6" aria-live="polite">
-          {[driverA, driverB].map((driver, index) => {
-            const compound = compoundAt(driver, lap)
-            return (
-              <span key={driver.number} className="flex flex-wrap items-center gap-2">
-                <span
-                  aria-hidden
-                  className={`w-5 border-t-[3px] ${index ? 'border-dashed' : ''}`}
-                  style={{ borderColor: driver.color }}
-                />
-                <b>{driver.code}</b>
-                <span className="text-xs text-muted">{index ? 'dashed' : 'solid'}</span>
-                {time(driver.laps[lap - from].timeMs)}
-                <Compound name={compound} label={compound.toLowerCase()} className="text-xs capitalize" />
+          {chart === 'gap' ? (
+            <span>
+              Gap {gapAtLap === undefined ? '—' : signedSeconds(gapAtLap)}
+              <span className="ml-2 text-xs text-muted">
+                {driverA.code} minus {driverB.code} from lap 1
               </span>
-            )
-          })}
+            </span>
+          ) : (
+            [driverA, driverB].map((driver, index) => {
+              const compound = compoundAt(driver, lap)
+              return (
+                <span key={driver.number} className="flex flex-wrap items-center gap-2">
+                  <span
+                    aria-hidden
+                    className={`w-5 border-t-[3px] ${index ? 'border-dashed' : ''}`}
+                    style={{ borderColor: driver.color }}
+                  />
+                  <b>{driver.code}</b>
+                  <span className="text-xs text-muted">{index ? 'dashed' : 'solid'}</span>
+                  {time(driver.laps[lap - from].timeMs)}
+                  <Compound name={compound} label={compound.toLowerCase()} className="text-xs capitalize" />
+                </span>
+              )
+            })
+          )}
         </div>
       </div>
-      <Plot {...cursor} />
+      {chart === 'gap' ? (
+        gapSource ? (
+          <GapPlot {...cursor} source={gapSource} />
+        ) : (
+          <p className="mt-6 text-sm text-muted">Loading lap times from lap 1…</p>
+        )
+      ) : (
+        <Plot {...cursor} />
+      )}
       <p className="text-xs leading-5 text-muted" id="method">
-        Only laps timed for both drivers count toward the chart and medians. The Clean laps filter also
-        excludes lap 1, both drivers’ pit entry and exit laps, and safety-car and virtual-safety-car laps.
-        Those neutralized laps stay marked on the chart. A missing time still drops that lap even when a
-        driver did not finish or was disqualified. Delta compares median times, not race position.
-        Neutralization uses the race-control lap number, not each driver’s lap start.
+        {chart === 'gap'
+          ? 'Gap is the running sum of Driver A minus Driver B lap times, counted from lap 1. Pit stops and safety-car laps stay in the gap. The selected range only changes which laps are shown. The line stops after the first missing lap time. Clean laps does not change this chart.'
+          : 'Only laps timed for both drivers count toward the chart and medians. The Clean laps filter also excludes lap 1, both drivers’ pit entry and exit laps, and safety-car and virtual-safety-car laps. Those neutralized laps stay marked on the chart. A missing time still drops that lap even when a driver did not finish or was disqualified. Delta compares median times, not race position. Neutralization uses the race-control lap number, not each driver’s lap start.'}
       </p>
       <Strategy {...cursor} fullRace={fullRace} fullRaceFailed={fullRaceFailed} onSelectStint={onSelectStint} />
       <div className="mt-4">

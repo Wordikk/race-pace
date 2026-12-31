@@ -41,6 +41,38 @@ test('race list, pair change and share link restore', async ({ page, context }) 
   await expect(race).toContainText('Abu Dhabi')
 })
 
+test('keeps the pair by code, reports a missing driver, and lists other races on expand', async ({ page }) => {
+  const otherRaceCalls: string[] = []
+  page.on('request', (request) => {
+    const url = request.url()
+    if (url.includes('race-pace-x8ms.onrender.com') && /\/api\/races\/(?!italy-2024)/.test(url) && /\/(drivers|compare)/.test(url))
+      otherRaceCalls.push(url)
+  })
+  await page.goto(`${origin}/?race=italy-2024&driverA=1&driverB=4`)
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  expect(otherRaceCalls).toEqual([])
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await expect(page).toHaveURL(/driverA=3/)
+  await expect(page).toHaveURL(/driverB=1/)
+  await expect(page.getByText(/of 44 laps included/)).toBeVisible()
+  await page.goto(`${origin}/?race=italy-2024&driverA=22&driverB=4`)
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('TSU is not in this race.')).toBeVisible()
+  await page.goto(`${origin}/?race=italy-2024&driverA=10&driverB=16`)
+  await choose(page, 'Race', 'British Grand Prix 2024')
+  await expect(page.getByText('No common laps')).toBeVisible()
+  await page.goto(`${origin}/?race=italy-2024&driverA=1&driverB=4`)
+  await expect(page.getByText(/laps included/)).toBeVisible()
+  otherRaceCalls.length = 0
+  await page.getByText('Same pair in other races', { exact: true }).click()
+  await expect(page.getByRole('list', { name: 'Same pair in other races' }).getByRole('button', { name: /Belgian Grand Prix/ })).toBeVisible()
+  expect(otherRaceCalls.length).toBeGreaterThan(0)
+})
+
 test('screenshots for the README', async ({ page }) => {
   const settled = page.getByText(/Saved example|API unavailable|Connecting to API/)
   await page.setViewportSize({ width: 1280, height: 800 })

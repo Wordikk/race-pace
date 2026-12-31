@@ -20,6 +20,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Run browser actions through `control-race-pace browser`.
 - Run a whole mapped journey through `control-race-pace drive <feature-id>`.
 - Wait for settled comparison text. Do not treat the saved `demo.json` example as live API proof.
+- Each `drive` starts with a clean browser error log. Doctor fails on any `pageerror` or console error after the API-backed Italy view has settled.
 - Capture desktop 1280×800 and mobile 360×800. Do not remove proof artifacts during cleanup.
 
 ## Proof and skip reporting
@@ -51,3 +52,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Stint analysis](./stint-analysis.md) covers the per-stint table under Tyre strategy, Italy LEC/PIA stint ranges, range selection, and stable full-race stint stats.
 - [Race selection and share](./race-selection-share.md) covers the race list, driver pickers, and restoring a shared URL.
 - [Saved example while the API wakes](./saved-example.md) covers the demo preview, API failure, and Retry.
+- [Gap chart](./gap-chart.md) covers the Lap times / Gap toggle, cumulative gap from lap 1, and `chart=gap` in the share URL.
