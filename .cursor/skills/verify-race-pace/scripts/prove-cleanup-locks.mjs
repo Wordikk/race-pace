@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
+import {
+  existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync,
+  lstatSync, realpathSync, symlinkSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -11,8 +14,78 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const CONTROL = join(SCRIPT_DIR, 'control-race-pace.mjs')
 const THIS_SCRIPT = fileURLToPath(import.meta.url)
 const OUT = process.env.RACEPACE_PROVE_OUT || join(tmpdir(), 'race-pace-verify-prove')
-const VERIFY_ROOT = process.env.RACEPACE_VERIFY_ROOT || join(OUT, 'verify-root')
 const OWNED_MARKER = '.racepace-prove-owned'
+const fail = (message) => {
+  console.error(`FAIL ${message}`)
+  process.exit(1)
+}
+const nearestExistingAncestor = (absPath) => {
+  let cur = absPath
+  for (;;) {
+    try {
+      if (existsSync(cur)) return cur
+    } catch {}
+    const parent = dirname(cur)
+    if (parent === cur) return cur
+    cur = parent
+  }
+}
+/** Resolve VERIFY_ROOT to a canonical absolute path; refuse symlinks and path tricks. */
+const resolveVerifyRoot = (raw) => {
+  const resolved = resolve(raw)
+  const ancestor = nearestExistingAncestor(resolved)
+  let ancestorStat
+  try {
+    ancestorStat = lstatSync(ancestor)
+  } catch {
+    fail(`Refusing RACEPACE_VERIFY_ROOT ${resolved}: cannot stat ancestor ${ancestor}`)
+  }
+  if (ancestorStat.isSymbolicLink()) {
+    fail(`Refusing RACEPACE_VERIFY_ROOT ${resolved}: path involves symlink at ${ancestor}`)
+  }
+  let ancestorReal
+  try {
+    ancestorReal = realpathSync(ancestor)
+  } catch {
+    fail(`Refusing RACEPACE_VERIFY_ROOT ${resolved}: cannot realpath ancestor ${ancestor}`)
+  }
+  if (ancestorReal !== ancestor) {
+    fail(
+      `Refusing RACEPACE_VERIFY_ROOT ${resolved}: canonical path ${ancestorReal} differs from resolved path ${ancestor}`
+    )
+  }
+  const suffix = relative(ancestor, resolved)
+  const canonical = suffix ? resolve(ancestorReal, suffix) : ancestorReal
+  if (canonical !== resolved) {
+    fail(
+      `Refusing RACEPACE_VERIFY_ROOT ${resolved}: canonical path ${canonical} differs from resolved path`
+    )
+  }
+  if (existsSync(canonical)) {
+    let st
+    try {
+      st = lstatSync(canonical)
+    } catch {
+      fail(`Refusing RACEPACE_VERIFY_ROOT ${canonical}: cannot lstat`)
+    }
+    if (st.isSymbolicLink()) {
+      fail(`Refusing RACEPACE_VERIFY_ROOT ${canonical}: path is a symlink`)
+    }
+    let real
+    try {
+      real = realpathSync(canonical)
+    } catch {
+      fail(`Refusing RACEPACE_VERIFY_ROOT ${canonical}: cannot realpath`)
+    }
+    if (real !== canonical) {
+      fail(
+        `Refusing RACEPACE_VERIFY_ROOT ${canonical}: canonical path ${real} differs from resolved path`
+      )
+    }
+  }
+  return canonical
+}
+const VERIFY_ROOT = resolveVerifyRoot(process.env.RACEPACE_VERIFY_ROOT || join(OUT, 'verify-root'))
 
 const alive = (pid) => {
   try { process.kill(pid, 0); return true } catch { return false }
@@ -69,26 +142,45 @@ const write = (name, text) => {
   mkdirSync(OUT, { recursive: true })
   writeFileSync(join(OUT, name), text)
 }
-const fail = (message) => {
-  console.error(`FAIL ${message}`)
-  process.exit(1)
-}
-const markOwned = (root) => {
+const hasOwnedMarker = (root) => existsSync(join(root, OWNED_MARKER))
+/** Create root only when it does not exist; write marker only into a dir we just created. */
+const createOwnedRoot = (root) => {
+  if (existsSync(root)) {
+    fail(
+      `Refusing to adopt existing RACEPACE_VERIFY_ROOT ${root}: missing ${OWNED_MARKER} (only delete roots this script created)`
+    )
+  }
   mkdirSync(root, { recursive: true })
   writeFileSync(join(root, OWNED_MARKER), 'prove-cleanup-locks\n')
 }
 const assertOwnedRoot = (root) => {
   if (!existsSync(root)) return
-  if (!existsSync(join(root, OWNED_MARKER))) {
+  if (lstatSync(root).isSymbolicLink()) {
+    fail(`Refusing RACEPACE_VERIFY_ROOT ${root}: path is a symlink`)
+  }
+  const real = realpathSync(root)
+  if (real !== root) {
+    fail(`Refusing RACEPACE_VERIFY_ROOT ${root}: canonical path ${real} differs from resolved path`)
+  }
+  if (!hasOwnedMarker(root)) {
     fail(
       `Refusing to delete RACEPACE_VERIFY_ROOT ${root}: missing ${OWNED_MARKER} (only delete roots this script created)`
     )
   }
 }
 const resetOwnRoot = () => {
-  assertOwnedRoot(VERIFY_ROOT)
-  rmSync(VERIFY_ROOT, { recursive: true, force: true })
-  markOwned(VERIFY_ROOT)
+  if (existsSync(VERIFY_ROOT)) {
+    assertOwnedRoot(VERIFY_ROOT)
+    rmSync(VERIFY_ROOT, { recursive: true, force: true })
+  }
+  createOwnedRoot(VERIFY_ROOT)
+}
+const ensureOwnRoot = () => {
+  if (existsSync(VERIFY_ROOT)) {
+    assertOwnedRoot(VERIFY_ROOT)
+    return
+  }
+  createOwnedRoot(VERIFY_ROOT)
 }
 const seedRun = (id, pid) => {
   mkdirSync(join(VERIFY_ROOT, id, 'scratch'), { recursive: true })
@@ -408,38 +500,94 @@ const case5 = async () => {
   console.log('PASS case 5 SIGKILL during deps: cleanup kills npm process tree')
 }
 
-const case6 = () => {
-  const foreign = join(OUT, 'foreign-root-not-owned')
-  rmSync(foreign, { recursive: true, force: true })
-  mkdirSync(foreign, { recursive: true })
-  writeFileSync(join(foreign, 'keep-me.txt'), 'do not delete\n')
-  const caseOut = join(OUT, 'case6-out')
+const refuseProveWithRoot = (rootPath, caseOut) => {
   mkdirSync(caseOut, { recursive: true })
-  const result = spawnSync(process.execPath, [THIS_SCRIPT, 'case2'], {
+  return spawnSync(process.execPath, [THIS_SCRIPT, 'case2'], {
     encoding: 'utf8',
     env: {
       ...process.env,
-      RACEPACE_VERIFY_ROOT: foreign,
+      RACEPACE_VERIFY_ROOT: rootPath,
       RACEPACE_PROVE_OUT: caseOut
     }
   })
-  write('case6-refuse.txt', `exit ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}\n`)
-  if (result.status === 0) fail('case 6: prove accepted a foreign RACEPACE_VERIFY_ROOT')
-  if (!/Refusing to delete RACEPACE_VERIFY_ROOT/.test(`${result.stdout}\n${result.stderr}`)) {
-    fail(`case 6: refusal message missing\n${result.stderr}`)
+}
+const expectRefuse = (label, result, foreignPath, sentinelName = 'keep-me.txt') => {
+  const text = `${result.stdout}\n${result.stderr}`
+  write(`case6-${label}.txt`, `root ${foreignPath}\nexit ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}\n`)
+  if (result.status === 0) fail(`case 6 (${label}): prove accepted a foreign RACEPACE_VERIFY_ROOT`)
+  if (result.status !== 1) fail(`case 6 (${label}): expected exit 1, got ${result.status}`)
+  if (!/Refusing/.test(text)) fail(`case 6 (${label}): refusal message missing\n${result.stderr}`)
+  if (foreignPath && sentinelName && !existsSync(join(resolve(foreignPath), sentinelName))) {
+    fail(`case 6 (${label}): sentinel was deleted under ${resolve(foreignPath)}`)
   }
-  if (!existsSync(join(foreign, 'keep-me.txt'))) fail('case 6: foreign root contents were deleted')
-  rmSync(foreign, { recursive: true, force: true })
-  console.log('PASS case 6 refused deleting foreign VERIFY_ROOT')
+}
+
+const case6 = () => {
+  const base = join(OUT, 'case6-foreign')
+  rmSync(base, { recursive: true, force: true })
+  mkdirSync(base, { recursive: true })
+
+  const foreign = join(base, 'foreign')
+  mkdirSync(foreign, { recursive: true })
+  writeFileSync(join(foreign, 'keep-me.txt'), 'do not delete\n')
+
+  // Plain foreign directory without marker.
+  expectRefuse(
+    'plain',
+    refuseProveWithRoot(foreign, join(OUT, 'case6-out-plain')),
+    foreign
+  )
+
+  // Traversal: nonexistent/../foreign must not wipe foreign or create-via-mkdir tricks.
+  const traversal = `${base}/nonexistent/../foreign`
+  expectRefuse(
+    'traversal',
+    refuseProveWithRoot(traversal, join(OUT, 'case6-out-traversal')),
+    foreign
+  )
+  if (existsSync(join(base, 'nonexistent'))) {
+    fail('case 6 (traversal): created nonexistent/ side-effect directory')
+  }
+  if (hasOwnedMarker(foreign)) {
+    fail('case 6 (traversal): wrote ownership marker into foreign directory')
+  }
+
+  // Dot segment and trailing slash normalize to the same foreign path.
+  expectRefuse(
+    'dot-segment',
+    refuseProveWithRoot(`${foreign}/./`, join(OUT, 'case6-out-dot')),
+    foreign
+  )
+  expectRefuse(
+    'trailing-slash',
+    refuseProveWithRoot(`${foreign}/`, join(OUT, 'case6-out-slash')),
+    foreign
+  )
+
+  // Symlink to a marked directory must still be refused.
+  const marked = join(base, 'marked-owned')
+  mkdirSync(marked, { recursive: true })
+  writeFileSync(join(marked, OWNED_MARKER), 'prove-cleanup-locks\n')
+  writeFileSync(join(marked, 'keep-me.txt'), 'marked sentinel\n')
+  const link = join(base, 'link-to-marked')
+  symlinkSync(marked, link)
+  expectRefuse(
+    'symlink',
+    refuseProveWithRoot(link, join(OUT, 'case6-out-symlink')),
+    marked
+  )
+  if (!existsSync(join(marked, 'keep-me.txt')) || !hasOwnedMarker(marked)) {
+    fail('case 6 (symlink): marked target was damaged')
+  }
+
+  rmSync(base, { recursive: true, force: true })
+  console.log('PASS case 6 refused foreign VERIFY_ROOT (plain, traversal, ./, slash, symlink)')
 }
 
 const only = process.argv[2] || 'all'
 mkdirSync(OUT, { recursive: true })
 write('verify-root.txt', `${VERIFY_ROOT}\n`)
-if (only !== 'case6') {
-  assertOwnedRoot(VERIFY_ROOT)
-  if (!existsSync(VERIFY_ROOT)) markOwned(VERIFY_ROOT)
-}
+if (only !== 'case6') ensureOwnRoot()
 if (only === 'case2' || only === 'all') case2()
 if (only === 'case3' || only === 'all') await case3()
 if (only === 'case1' || only === 'all') await case1()

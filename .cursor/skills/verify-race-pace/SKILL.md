@@ -176,7 +176,7 @@ All helpers live under `.cursor/skills/verify-race-pace/` and are invoked throug
 | `control-race-pace cleanup` | Stop this run; keep evidence. Without `RACEPACE_RUN_ID`, refuses unless exactly one run is active |
 | `control-race-pace cleanup --all-runs` | Stop every remembered live browser across runs |
 | `control-race-pace tests` | Local tests that must pass before push |
-| `node .cursor/skills/verify-race-pace/scripts/prove-cleanup-locks.mjs` | Script proof for checkout occupancy (including simultaneous Launches), cleanup run selection, locked registry writes, SIGKILL-during-deps process-tree cleanup, and refusal to delete a foreign `RACEPACE_VERIFY_ROOT`. Uses only a root it marked itself and never binds port `15050`. |
+| `node .cursor/skills/verify-race-pace/scripts/prove-cleanup-locks.mjs` | Script proof for checkout occupancy (including simultaneous Launches), cleanup run selection, locked registry writes, SIGKILL-during-deps process-tree cleanup, and refusal to delete a foreign `RACEPACE_VERIFY_ROOT`. Resolves the root with `path.resolve`, realpaths the nearest existing ancestor, and refuses symlinks or any path whose canonical form differs from the resolved path (exit 1). Creates a root only when that canonical path does not exist, and writes `.racepace-prove-owned` only into a directory it just created—never into a pre-existing unmarked directory (including `nonexistent/../foreign` tricks). Never binds port `15050`. |
 
 Fixture of the pre-`finishStatus` API: `fixtures/old-api/` (`openapi.json`, Italy compare/classification, Australia compare with sample 50). Use it only as a mismatch oracle.
 
