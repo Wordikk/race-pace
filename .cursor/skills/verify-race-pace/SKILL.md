@@ -39,15 +39,14 @@ control-race-pace launch
 
 Launch:
 
-1. Refuses to start when another run still holds this checkout.
-2. Installs `src/Web` npm deps if `playwright` is missing.
-3. Picks free ports (defaults near `16050` and `16173`) and refuses a taken port. Avoids `15050`, which CI's container API uses.
-4. Claims this checkout with an exclusive lock before npm install or port selection, so two simultaneous Launches cannot both proceed.
-5. Writes run state, then records each PID as soon as that process starts.
-6. Starts `dotnet run --project src/Api -c Release` with `ASPNETCORE_ENVIRONMENT=Production`, `ASPNETCORE_URLS=http://127.0.0.1:<apiPort>`, and CORS for the verification dashboard origin.
-7. Waits until `GET /health` is `Healthy` **and** Italy compare returns `sampleSize` 46, `deltaMs` −2.5, and `finishStatus`. Health alone is not ready.
-8. Starts Vite on `127.0.0.1:<webPort>` with `VITE_API_BASE_URL` pointing at that API.
-9. Starts the Playwright browser host used by `control-race-pace browser` and `drive`.
+1. Claims this checkout with an exclusive lock (and refuses when another run still holds it) **before** npm install or port selection, so two simultaneous Launches cannot both proceed.
+2. Writes run state with `launchPid`, then records each later PID as soon as that process starts (including a tracked `depsPid` while npm runs).
+3. Installs `src/Web` npm deps if `playwright` is missing. npm runs in its own process group so Cleanup can kill the whole tree if Launch is interrupted.
+4. Picks free ports (defaults near `16050` and `16173`) and refuses a taken port. Avoids `15050`, which CI's container API uses.
+5. Starts `dotnet run --project src/Api -c Release` with `ASPNETCORE_ENVIRONMENT=Production`, `ASPNETCORE_URLS=http://127.0.0.1:<apiPort>`, and CORS for the verification dashboard origin.
+6. Waits until `GET /health` is `Healthy` **and** Italy compare returns `sampleSize` 46, `deltaMs` −2.5, and `finishStatus`. Health alone is not ready.
+7. Starts Vite on `127.0.0.1:<webPort>` with `VITE_API_BASE_URL` pointing at that API.
+8. Starts the Playwright browser host used by `control-race-pace browser` and `drive`.
 
 Ready means the printed `READY` line, API URL, dashboard URL, and evidence directory. First `dotnet run` compiles; allow up to three minutes.
 
@@ -177,7 +176,7 @@ All helpers live under `.cursor/skills/verify-race-pace/` and are invoked throug
 | `control-race-pace cleanup` | Stop this run; keep evidence. Without `RACEPACE_RUN_ID`, refuses unless exactly one run is active |
 | `control-race-pace cleanup --all-runs` | Stop every remembered live browser across runs |
 | `control-race-pace tests` | Local tests that must pass before push |
-| `node .cursor/skills/verify-race-pace/scripts/prove-cleanup-locks.mjs` | Script proof for checkout occupancy (including simultaneous Launches), cleanup run selection, and locked registry writes. Uses its own `RACEPACE_VERIFY_ROOT` and never binds port `15050`. |
+| `node .cursor/skills/verify-race-pace/scripts/prove-cleanup-locks.mjs` | Script proof for checkout occupancy (including simultaneous Launches), cleanup run selection, locked registry writes, SIGKILL-during-deps process-tree cleanup, and refusal to delete a foreign `RACEPACE_VERIFY_ROOT`. Uses only a root it marked itself and never binds port `15050`. |
 
 Fixture of the pre-`finishStatus` API: `fixtures/old-api/` (`openapi.json`, Italy compare/classification, Australia compare with sample 50). Use it only as a mismatch oracle.
 

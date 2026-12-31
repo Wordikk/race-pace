@@ -2,17 +2,41 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const CONTROL = join(SCRIPT_DIR, 'control-race-pace.mjs')
-const OUT = process.env.RACEPACE_PROVE_OUT || join('/tmp/race-pace-verify-prove')
+const THIS_SCRIPT = fileURLToPath(import.meta.url)
+const OUT = process.env.RACEPACE_PROVE_OUT || join(tmpdir(), 'race-pace-verify-prove')
 const VERIFY_ROOT = process.env.RACEPACE_VERIFY_ROOT || join(OUT, 'verify-root')
+const OWNED_MARKER = '.racepace-prove-owned'
 
 const alive = (pid) => {
   try { process.kill(pid, 0); return true } catch { return false }
+}
+const listDescendants = (pid) => {
+  const found = []
+  const walk = (parent) => {
+    let entries = []
+    try { entries = readdirSync('/proc') } catch { return }
+    for (const name of entries) {
+      if (!/^\d+$/.test(name)) continue
+      const child = Number(name)
+      try {
+        const status = readFileSync(`/proc/${name}/status`, 'utf8')
+        const ppid = Number(/^PPid:\s*(\d+)/m.exec(status)?.[1] || 0)
+        if (ppid === parent) {
+          found.push(child)
+          walk(child)
+        }
+      } catch {}
+    }
+  }
+  walk(pid)
+  return found
 }
 const portFree = (port) => new Promise((resolveFree) => {
   const server = createServer()
@@ -49,9 +73,22 @@ const fail = (message) => {
   console.error(`FAIL ${message}`)
   process.exit(1)
 }
+const markOwned = (root) => {
+  mkdirSync(root, { recursive: true })
+  writeFileSync(join(root, OWNED_MARKER), 'prove-cleanup-locks\n')
+}
+const assertOwnedRoot = (root) => {
+  if (!existsSync(root)) return
+  if (!existsSync(join(root, OWNED_MARKER))) {
+    fail(
+      `Refusing to delete RACEPACE_VERIFY_ROOT ${root}: missing ${OWNED_MARKER} (only delete roots this script created)`
+    )
+  }
+}
 const resetOwnRoot = () => {
+  assertOwnedRoot(VERIFY_ROOT)
   rmSync(VERIFY_ROOT, { recursive: true, force: true })
-  mkdirSync(VERIFY_ROOT, { recursive: true })
+  markOwned(VERIFY_ROOT)
 }
 const seedRun = (id, pid) => {
   mkdirSync(join(VERIFY_ROOT, id, 'scratch'), { recursive: true })
@@ -60,6 +97,7 @@ const seedRun = (id, pid) => {
     runId: id,
     repo: '/tmp/not-this-checkout',
     launchPid: null,
+    depsPid: null,
     apiPid: pid,
     webPid: null,
     browserPid: null,
@@ -162,7 +200,7 @@ const case3 = async () => {
   console.log('PASS case 3 concurrent registry writes kept every entry')
 }
 
-const waitForStatePid = async (id, key, timeoutMs) => {
+const waitForStatePid = async (id, key, timeoutMs, label) => {
   const path = join(VERIFY_ROOT, id, 'scratch', 'state.json')
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
@@ -172,7 +210,7 @@ const waitForStatePid = async (id, key, timeoutMs) => {
     }
     await delay(200)
   }
-  fail(`case 1: ${id} never recorded ${key}`)
+  fail(`${label}: ${id} never recorded ${key}`)
 }
 
 const case1 = async () => {
@@ -193,7 +231,7 @@ const case1 = async () => {
     }),
     stdio: 'ignore'
   })
-  const partialState = await waitForStatePid('prove-partial', 'apiPid', 30000)
+  const partialState = await waitForStatePid('prove-partial', 'apiPid', 30000, 'case 1')
   try { process.kill(partial.pid, 'SIGTERM') } catch {}
   await delay(300)
   if (!alive(partialState.apiPid)) fail('case 1: partial launch API died before cleanup')
@@ -325,11 +363,87 @@ const case4 = async () => {
   console.log('PASS case 4 simultaneous launches: exactly one proceeded, no orphans')
 }
 
+const case5 = async () => {
+  resetOwnRoot()
+  const depsArgv = JSON.stringify([
+    process.execPath,
+    '-e',
+    "const {spawn}=require('node:child_process'); const c=spawn('sleep',['120'],{stdio:'ignore'}); setInterval(()=>{}, 1e9)"
+  ])
+  const child = spawn(process.execPath, [CONTROL, 'launch'], {
+    env: isolatedEnv({
+      RACEPACE_RUN_ID: 'prove-deps-kill',
+      RACEPACE_EVIDENCE: join(VERIFY_ROOT, 'prove-deps-kill', 'evidence'),
+      RACEPACE_DEPS_ARGV: depsArgv
+    }),
+    stdio: 'ignore'
+  })
+  const state = await waitForStatePid('prove-deps-kill', 'depsPid', 15000, 'case 5')
+  const depsPid = state.depsPid
+  let childPid = null
+  for (let i = 0; i < 25; i++) {
+    const kids = listDescendants(depsPid)
+    if (kids.length) {
+      childPid = kids[0]
+      break
+    }
+    await delay(100)
+  }
+  if (!childPid) fail('case 5: deps process never spawned a child')
+  try { process.kill(child.pid, 'SIGKILL') } catch {}
+  await delay(400)
+  if (alive(child.pid)) fail('case 5: launch still alive after SIGKILL')
+  if (!alive(depsPid)) fail('case 5: depsPid died with launch before cleanup')
+  if (!alive(childPid)) fail('case 5: deps child died with launch before cleanup')
+  const cleanup = run(['cleanup'], { RACEPACE_RUN_ID: 'prove-deps-kill' })
+  write('case5-cleanup.txt', `${cleanup.stdout}\n${cleanup.stderr}\nexit ${cleanup.status}\ndepsPid ${depsPid}\nchildPid ${childPid}\n`)
+  await delay(500)
+  if (alive(depsPid) || alive(childPid)) {
+    for (const pid of [depsPid, childPid, ...listDescendants(depsPid)]) {
+      try { process.kill(pid, 'SIGKILL') } catch {}
+    }
+    fail('case 5: cleanup left deps process tree alive')
+  }
+  if (cleanup.status !== 0) fail(`case 5: cleanup exited ${cleanup.status}\n${cleanup.stderr}`)
+  console.log('PASS case 5 SIGKILL during deps: cleanup kills npm process tree')
+}
+
+const case6 = () => {
+  const foreign = join(OUT, 'foreign-root-not-owned')
+  rmSync(foreign, { recursive: true, force: true })
+  mkdirSync(foreign, { recursive: true })
+  writeFileSync(join(foreign, 'keep-me.txt'), 'do not delete\n')
+  const caseOut = join(OUT, 'case6-out')
+  mkdirSync(caseOut, { recursive: true })
+  const result = spawnSync(process.execPath, [THIS_SCRIPT, 'case2'], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      RACEPACE_VERIFY_ROOT: foreign,
+      RACEPACE_PROVE_OUT: caseOut
+    }
+  })
+  write('case6-refuse.txt', `exit ${result.status}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}\n`)
+  if (result.status === 0) fail('case 6: prove accepted a foreign RACEPACE_VERIFY_ROOT')
+  if (!/Refusing to delete RACEPACE_VERIFY_ROOT/.test(`${result.stdout}\n${result.stderr}`)) {
+    fail(`case 6: refusal message missing\n${result.stderr}`)
+  }
+  if (!existsSync(join(foreign, 'keep-me.txt'))) fail('case 6: foreign root contents were deleted')
+  rmSync(foreign, { recursive: true, force: true })
+  console.log('PASS case 6 refused deleting foreign VERIFY_ROOT')
+}
+
 const only = process.argv[2] || 'all'
 mkdirSync(OUT, { recursive: true })
 write('verify-root.txt', `${VERIFY_ROOT}\n`)
+if (only !== 'case6') {
+  assertOwnedRoot(VERIFY_ROOT)
+  if (!existsSync(VERIFY_ROOT)) markOwned(VERIFY_ROOT)
+}
 if (only === 'case2' || only === 'all') case2()
 if (only === 'case3' || only === 'all') await case3()
 if (only === 'case1' || only === 'all') await case1()
 if (only === 'case4' || only === 'all') await case4()
+if (only === 'case5' || only === 'all') await case5()
+if (only === 'case6' || only === 'all') case6()
 console.log('PASS prove-cleanup-locks')

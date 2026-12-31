@@ -93,7 +93,7 @@ const checkoutPath = (value) => {
   }
 }
 const recordedPids = (state) =>
-  [state?.launchPid, state?.apiPid, state?.webPid, state?.browserPid].filter(Boolean)
+  [state?.launchPid, state?.depsPid, state?.apiPid, state?.webPid, state?.browserPid].filter(Boolean)
 const runHoldsProcesses = (state) => recordedPids(state).some((pid) => alive(pid))
 const listRunIds = () => {
   if (!existsSync(VERIFY_ROOT)) return []
@@ -335,26 +335,47 @@ const waitFor = async (label, fn, timeoutMs = 180000) => {
   fail(`${label} not ready`, last)
 }
 
-const killGroup = (pid) => {
+const listDescendants = (pid) => {
+  const found = []
+  const walk = (parent) => {
+    let entries = []
+    try { entries = readdirSync('/proc') } catch { return }
+    for (const name of entries) {
+      if (!/^\d+$/.test(name)) continue
+      const child = Number(name)
+      try {
+        const status = readFileSync(`/proc/${name}/status`, 'utf8')
+        const ppid = Number(/^PPid:\s*(\d+)/m.exec(status)?.[1] || 0)
+        if (ppid === parent) {
+          found.push(child)
+          walk(child)
+        }
+      } catch {}
+    }
+  }
+  walk(pid)
+  return found
+}
+const signalTree = (pid, signal) => {
   if (!pid) return
-  try { process.kill(-pid, 'SIGTERM') } catch {
-    try { process.kill(pid, 'SIGTERM') } catch {}
+  const tree = [...listDescendants(pid)].reverse()
+  try { process.kill(-pid, signal) } catch {}
+  for (const target of [...tree, pid]) {
+    try { process.kill(target, signal) } catch {}
   }
 }
-const killGroupHard = (pid) => {
-  if (!pid) return
-  try { process.kill(-pid, 'SIGKILL') } catch {
-    try { process.kill(pid, 'SIGKILL') } catch {}
-  }
-}
+const killGroup = (pid) => signalTree(pid, 'SIGTERM')
+const killGroupHard = (pid) => signalTree(pid, 'SIGKILL')
 const alive = (pid) => {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 const stopPid = async (pid) => {
-  if (!pid || !alive(pid)) return
+  if (!pid) return
+  const tree = [pid, ...listDescendants(pid)]
+  if (!tree.some((target) => alive(target))) return
   killGroup(pid)
   await delay(400)
-  if (alive(pid)) killGroupHard(pid)
+  if (tree.some((target) => alive(target))) killGroupHard(pid)
 }
 
 const schemaProps = (openapi, name) =>
@@ -552,19 +573,41 @@ const browserRpc = (socketPath, msg) => new Promise((resolveRpc, reject) => {
 })
 
 const ensureDeps = async () => {
-  if (!existsSync(join(REPO, 'src/Web/node_modules/playwright'))) {
-    await runLogged('npm', ['ci'], join(REPO, 'src/Web'), join(runRoot(), 'scratch', 'npm-ci.log'))
+  const forced = process.env.RACEPACE_DEPS_ARGV
+  const needInstall = !existsSync(join(REPO, 'src/Web/node_modules/playwright'))
+  if (!forced && !needInstall) return
+  const argv = forced ? JSON.parse(forced) : ['npm', 'ci']
+  if (!Array.isArray(argv) || argv.length === 0) fail('RACEPACE_DEPS_ARGV must be a JSON argv array')
+  const [command, ...commandArgv] = argv
+  const cwd = forced ? REPO : join(REPO, 'src/Web')
+  const logPath = join(runRoot(), 'scratch', forced ? 'deps-forced.log' : 'npm-ci.log')
+  const id = runId()
+  try {
+    await runLogged(command, commandArgv, cwd, logPath, {
+      onSpawn: (pid) => {
+        const state = readStateIfPresent(id)
+        if (state) saveState({ ...state, depsPid: pid })
+      }
+    })
+  } finally {
+    const state = readStateIfPresent(id)
+    if (state?.depsPid) saveState({ ...state, depsPid: null })
   }
 }
 
-const runLogged = (command, argv, cwd, logPath) => new Promise((resolveRun, reject) => {
+const runLogged = (command, argv, cwd, logPath, { onSpawn } = {}) => new Promise((resolveRun, reject) => {
   mkdirSync(dirname(logPath), { recursive: true })
   const out = openSync(logPath, 'a')
-  const child = spawn(command, argv, { cwd, stdio: ['ignore', out, out] })
-  child.on('exit', (code) => {
+  const child = spawn(command, argv, {
+    cwd,
+    detached: true,
+    stdio: ['ignore', out, out]
+  })
+  if (onSpawn) onSpawn(child.pid)
+  child.on('exit', (code, signal) => {
     closeSync(out)
     if (code === 0) resolveRun()
-    else reject(new Error(`${command} ${argv.join(' ')} exited ${code}; see ${logPath}`))
+    else reject(new Error(`${command} ${argv.join(' ')} exited ${code ?? signal}; see ${logPath}`))
   })
 })
 
@@ -598,6 +641,7 @@ const launch = async () => {
     runId: id,
     repo: checkoutPath(REPO),
     launchPid: process.pid,
+    depsPid: null,
     ready: false,
     apiPort: null,
     webPort: null,
@@ -1385,6 +1429,7 @@ const cleanup = async () => {
     await stopPid(state.browserPid)
     await stopPid(state.webPid)
     await stopPid(state.apiPid)
+    await stopPid(state.depsPid)
     await stopPid(state.launchPid)
   }
   releaseCheckout(id)
