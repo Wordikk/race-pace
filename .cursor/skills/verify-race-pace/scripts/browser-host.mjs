@@ -85,6 +85,9 @@ const handle = async (msg) => {
     }
     case 'errors':
       return { ok: true, errors: [...consoleErrors] }
+    case 'clearErrors':
+      consoleErrors.length = 0
+      return { ok: true }
     case 'url':
       return { ok: true, url: page.url() }
     case 'clipboard':

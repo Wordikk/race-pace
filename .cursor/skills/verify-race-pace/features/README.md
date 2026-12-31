@@ -20,6 +20,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Run browser actions through `control-race-pace browser`.
 - Run a whole mapped journey through `control-race-pace drive <feature-id>`.
 - Wait for settled comparison text. Do not treat the saved `demo.json` example as live API proof.
+- Each `drive` starts with a clean browser error log. Doctor fails on any `pageerror` or console error after the API-backed Italy view has settled.
 - Capture desktop 1280×800 and mobile 360×800. Do not remove proof artifacts during cleanup.
 
 ## Proof and skip reporting
