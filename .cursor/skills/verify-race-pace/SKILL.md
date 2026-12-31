@@ -41,12 +41,13 @@ Launch:
 
 1. Refuses to start when another run still holds this checkout.
 2. Installs `src/Web` npm deps if `playwright` is missing.
-3. Picks free ports (defaults near `15050` and `15173`) and refuses a taken port.
-4. Writes run state, then records each PID as soon as that process starts.
-5. Starts `dotnet run --project src/Api -c Release` with `ASPNETCORE_ENVIRONMENT=Production`, `ASPNETCORE_URLS=http://127.0.0.1:<apiPort>`, and CORS for the verification dashboard origin.
-6. Waits until `GET /health` is `Healthy` **and** Italy compare returns `sampleSize` 46, `deltaMs` −2.5, and `finishStatus`. Health alone is not ready.
-7. Starts Vite on `127.0.0.1:<webPort>` with `VITE_API_BASE_URL` pointing at that API.
-8. Starts the Playwright browser host used by `control-race-pace browser` and `drive`.
+3. Picks free ports (defaults near `16050` and `16173`) and refuses a taken port. Avoids `15050`, which CI's container API uses.
+4. Claims this checkout with an exclusive lock before npm install or port selection, so two simultaneous Launches cannot both proceed.
+5. Writes run state, then records each PID as soon as that process starts.
+6. Starts `dotnet run --project src/Api -c Release` with `ASPNETCORE_ENVIRONMENT=Production`, `ASPNETCORE_URLS=http://127.0.0.1:<apiPort>`, and CORS for the verification dashboard origin.
+7. Waits until `GET /health` is `Healthy` **and** Italy compare returns `sampleSize` 46, `deltaMs` −2.5, and `finishStatus`. Health alone is not ready.
+8. Starts Vite on `127.0.0.1:<webPort>` with `VITE_API_BASE_URL` pointing at that API.
+9. Starts the Playwright browser host used by `control-race-pace browser` and `drive`.
 
 Ready means the printed `READY` line, API URL, dashboard URL, and evidence directory. First `dotnet run` compiles; allow up to three minutes.
 
@@ -104,6 +105,7 @@ Local drive uses the instance from Launch. Pass `--live` only for read-only prod
 control-race-pace drive italy-default
 control-race-pace drive classification-finish-status
 control-race-pace drive australia-vsc
+control-race-pace drive stint-analysis
 control-race-pace drive gap-chart
 control-race-pace drive italy-default --live
 ```
@@ -124,7 +126,7 @@ Race combobox accessible name is `Race, Italian Grand Prix 2024` (label plus cur
 
 Wait for result text (`46 of 53 laps included`, `48 of 57 laps included`) and for `Saved example` / `Connecting to API…` / `API unavailable` to disappear before asserting live numbers or taking a screenshot. Demo first paint can already show those lap counts while the API is still connecting, so the lap-count wait alone is not live proof. Local drives fail within 20s if the API view never settles, with the missing text, pageerrors, and visible body snippet. `--live` allows up to 90s for a waking Render API, but still fails immediately on an observed `toUpperCase` pageerror or an empty `#root`, and still fails if the connecting banner never clears.
 
-Each drive starts with a clean browser error log, so an error from an earlier drive cannot fail the next one. `drive australia-vsc` opens Lap data on **each** viewport before the screenshot, so desktop and mobile evidence both show `Excluded · VSC` for laps 30–31. `drive race-selection-share` selects Australian Grand Prix 2025, Driver A Norris, and first lap 5, then asserts the share URL is exactly `race=australia-2025`, `driverA=4`, `driverB=81`, `from=5`, `to=57`, and `filtered=true` before opening that URL and confirming the same view returns. `drive saved-example` captures settled desktop and mobile views.
+Each drive starts with a clean browser error log, so an error from an earlier drive cannot fail the next one. `drive australia-vsc` opens Lap data on **each** viewport before the screenshot, so desktop and mobile evidence both show `Excluded · VSC` for laps 30–31. `drive stint-analysis` fetches the Italy full-race compare as an oracle, asserts all five LEC/PIA stint medians and ms/lap trends in the UI, clicks `Laps 25–53 LEC`, checks URL plus First/Last lap comboboxes, and re-asserts the same five rows after the cut. With `--live`, a missing stint table fails within seconds and the live browser still closes. Short-stint and failed-fetch paths stay in Playwright mocks. `drive gap-chart` opens Italy with `chart=gap` and captures the Gap view on desktop and mobile. `drive race-selection-share` selects Australian Grand Prix 2025, Driver A Norris, and first lap 5, then asserts the share URL is exactly `race=australia-2025`, `driverA=4`, `driverB=81`, `from=5`, `to=57`, and `filtered=true` before opening that URL and confirming the same view returns. `drive saved-example` captures settled desktop and mobile views.
 
 Existing Playwright coverage lives in `src/Web/tests/`. Use it as a regression net, not as a substitute for this skill's launch/doctor/evidence loop.
 
@@ -175,7 +177,7 @@ All helpers live under `.cursor/skills/verify-race-pace/` and are invoked throug
 | `control-race-pace cleanup` | Stop this run; keep evidence. Without `RACEPACE_RUN_ID`, refuses unless exactly one run is active |
 | `control-race-pace cleanup --all-runs` | Stop every remembered live browser across runs |
 | `control-race-pace tests` | Local tests that must pass before push |
-| `node .cursor/skills/verify-race-pace/scripts/prove-cleanup-locks.mjs` | Script proof for checkout occupancy, cleanup run selection, and locked registry writes |
+| `node .cursor/skills/verify-race-pace/scripts/prove-cleanup-locks.mjs` | Script proof for checkout occupancy (including simultaneous Launches), cleanup run selection, and locked registry writes. Uses its own `RACEPACE_VERIFY_ROOT` and never binds port `15050`. |
 
 Fixture of the pre-`finishStatus` API: `fixtures/old-api/` (`openapi.json`, Italy compare/classification, Australia compare with sample 50). Use it only as a mismatch oracle.
 

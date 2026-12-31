@@ -49,10 +49,11 @@ const uiWatchMs = () => {
   return DEFAULT_UI_WATCH_MS
 }
 
-const VERIFY_ROOT = '/tmp/race-pace-verify'
+const VERIFY_ROOT = process.env.RACEPACE_VERIFY_ROOT || '/tmp/race-pace-verify'
 const currentFile = join(VERIFY_ROOT, 'current')
 const liveBrowsersFile = join(VERIFY_ROOT, 'live-browsers.json')
 const liveBrowsersLock = join(VERIFY_ROOT, 'live-browsers.lock')
+const checkoutClaimsDir = join(VERIFY_ROOT, 'checkout-claims')
 const runId = () => process.env.RACEPACE_RUN_ID || readCurrent() || ''
 const runRoot = (id = runId()) => {
   if (!id) fail('Set RACEPACE_RUN_ID or run launch first.')
@@ -97,7 +98,7 @@ const runHoldsProcesses = (state) => recordedPids(state).some((pid) => alive(pid
 const listRunIds = () => {
   if (!existsSync(VERIFY_ROOT)) return []
   return readdirSync(VERIFY_ROOT, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && entry.name !== 'checkout-claims')
     .map((entry) => entry.name)
     .filter((id) => existsSync(join(VERIFY_ROOT, id, 'scratch', 'state.json')))
 }
@@ -111,19 +112,100 @@ const resolveCleanupRunId = () => {
     `RACEPACE_RUN_ID is unset and ${active.length} runs are active: ${active.join(', ')}. Set RACEPACE_RUN_ID to the run you want to clean.`
   )
 }
-const assertCheckoutFree = (id) => {
-  const here = checkoutPath(REPO)
-  for (const other of listRunIds()) {
-    if (other === id) continue
-    const state = readStateIfPresent(other)
-    if (!state || checkoutPath(state.repo || '') !== here) continue
-    if (!runHoldsProcesses(state)) continue
-    fail(
-      `Checkout ${here} is held by run ${other}. Parallel stacks need a separate git worktree. Cleanup run ${other} first, or launch from another worktree.`
-    )
-  }
+const checkoutClaimKey = (repo = REPO) => createHash('sha256').update(checkoutPath(repo)).digest('hex').slice(0, 16)
+const checkoutClaimFile = (repo = REPO) => join(checkoutClaimsDir, `${checkoutClaimKey(repo)}.json`)
+const checkoutClaimLock = (repo = REPO) => join(checkoutClaimsDir, `${checkoutClaimKey(repo)}.lock`)
+const claimHeld = (claim) => {
+  if (!claim?.runId) return false
+  const state = readStateIfPresent(claim.runId)
+  if (state && runHoldsProcesses(state)) return true
+  if (claim.pid && alive(claim.pid)) return true
+  return false
 }
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
+let claimedCheckoutId = null
+const applyCheckoutUpdate = (op) => {
+  mkdirSync(checkoutClaimsDir, { recursive: true })
+  const repo = checkoutPath(op.repo || REPO)
+  const claimFile = checkoutClaimFile(repo)
+  if (op.action === 'claim') {
+    if (existsSync(claimFile)) {
+      let claim = null
+      try { claim = JSON.parse(readFileSync(claimFile, 'utf8')) } catch {}
+      if (claim && claim.runId !== op.runId && claimHeld(claim)) {
+        console.error(
+          `FAIL Checkout ${repo} is held by run ${claim.runId}. Parallel stacks need a separate git worktree. Cleanup run ${claim.runId} first, or launch from another worktree.`
+        )
+        process.exit(1)
+      }
+    }
+    for (const other of listRunIds()) {
+      if (other === op.runId) continue
+      const state = readStateIfPresent(other)
+      if (!state || checkoutPath(state.repo || '') !== repo) continue
+      if (!runHoldsProcesses(state)) continue
+      console.error(
+        `FAIL Checkout ${repo} is held by run ${other}. Parallel stacks need a separate git worktree. Cleanup run ${other} first, or launch from another worktree.`
+      )
+      process.exit(1)
+    }
+    writeAtomic(claimFile, `${JSON.stringify({ runId: op.runId, pid: op.pid, repo }, null, 2)}\n`)
+    process.stdout.write(`${JSON.stringify({ ok: true, runId: op.runId })}\n`)
+    return
+  }
+  if (op.action === 'release') {
+    if (existsSync(claimFile)) {
+      let claim = null
+      try { claim = JSON.parse(readFileSync(claimFile, 'utf8')) } catch {}
+      if (!claim?.runId || claim.runId === op.runId) rmSync(claimFile, { force: true })
+    }
+    process.stdout.write(`${JSON.stringify({ ok: true })}\n`)
+    return
+  }
+  console.error(`FAIL unknown checkout action ${op.action}`)
+  process.exit(1)
+}
+const claimCheckout = (id) => {
+  mkdirSync(checkoutClaimsDir, { recursive: true })
+  const lockFile = checkoutClaimLock()
+  if (!existsSync(lockFile)) writeFileSync(lockFile, '')
+  const result = spawnSync(
+    'flock',
+    ['-x', lockFile, process.execPath, SCRIPT_PATH, '--checkout-update', JSON.stringify({
+      action: 'claim',
+      runId: id,
+      pid: process.pid,
+      repo: checkoutPath(REPO)
+    })],
+    { encoding: 'utf8', env: process.env }
+  )
+  if (result.status !== 0) {
+    fail(
+      (result.stderr || result.stdout || 'Checkout claim failed').trim().replace(/^FAIL\s+/, '') || 'Checkout claim failed'
+    )
+  }
+  claimedCheckoutId = id
+}
+const releaseCheckout = (id) => {
+  mkdirSync(checkoutClaimsDir, { recursive: true })
+  const lockFile = checkoutClaimLock()
+  if (!existsSync(lockFile)) writeFileSync(lockFile, '')
+  spawnSync(
+    'flock',
+    ['-x', lockFile, process.execPath, SCRIPT_PATH, '--checkout-update', JSON.stringify({
+      action: 'release',
+      runId: id,
+      repo: checkoutPath(REPO)
+    })],
+    { encoding: 'utf8', env: process.env }
+  )
+  if (claimedCheckoutId === id) claimedCheckoutId = null
+}
+const stopPartialLaunch = (id) => {
+  const state = readStateIfPresent(id)
+  if (!state) return
+  for (const pid of recordedPids(state)) killGroup(pid)
+}
 const updateLiveBrowsers = (op) => {
   mkdirSync(VERIFY_ROOT, { recursive: true })
   const result = spawnSync(
@@ -509,14 +591,33 @@ const launch = async () => {
   mkdirSync(scratch, { recursive: true })
   mkdirSync(evidence, { recursive: true })
   if (existsSync(statePath(id))) fail(`Run ${id} is already launched. Cleanup first.`)
-  assertCheckoutFree(id)
+  // Claim the checkout before npm install or port selection so two simultaneous
+  // Launches cannot both pass the occupancy check.
+  claimCheckout(id)
+  saveState({
+    runId: id,
+    repo: checkoutPath(REPO),
+    launchPid: process.pid,
+    ready: false,
+    apiPort: null,
+    webPort: null,
+    apiUrl: null,
+    webUrl: null,
+    apiPid: null,
+    webPid: null,
+    browserPid: null,
+    socketPath: join(scratch, 'browser.sock'),
+    evidenceDir: evidence,
+    scratchDir: scratch
+  })
+  writeAtomic(currentFile, `${id}\n`)
 
   await ensureDeps()
   const dotnet = which('dotnet')
   if (!dotnet) fail('dotnet is not on PATH. Install the .NET 10 SDK.')
 
-  const apiPort = Number(process.env.RACEPACE_API_PORT) || await pickPort(15050)
-  const webPort = Number(process.env.RACEPACE_WEB_PORT) || await pickPort(15173)
+  const apiPort = Number(process.env.RACEPACE_API_PORT) || await pickPort(16050)
+  const webPort = Number(process.env.RACEPACE_WEB_PORT) || await pickPort(16173)
   if (!(await portFree(apiPort))) fail(`API port ${apiPort} is already taken. Refusing to share an instance.`)
   if (!(await portFree(webPort))) fail(`Web port ${webPort} is already taken. Refusing to share an instance.`)
 
@@ -528,6 +629,7 @@ const launch = async () => {
   const socketPath = join(scratch, 'browser.sock')
   const readyFile = join(scratch, 'browser.ready')
   const state = {
+    ...readStateIfPresent(id),
     runId: id,
     repo: checkoutPath(REPO),
     launchPid: process.pid,
@@ -544,7 +646,6 @@ const launch = async () => {
     scratchDir: scratch
   }
   saveState(state)
-  writeAtomic(currentFile, `${id}\n`)
 
   console.log(`Building/starting API on ${apiUrl}`)
   state.apiPid = spawnLogged(dotnet, ['run', '--project', 'src/Api', '-c', 'Release', '--no-launch-profile'], REPO, apiLog, {
@@ -587,6 +688,8 @@ const launch = async () => {
   state.ready = true
   saveState(state)
   writeFileSync(join(evidence, 'launch.json'), `${JSON.stringify(state, null, 2)}\n`)
+  // Cleanup owns the checkout claim from here.
+  claimedCheckoutId = null
   console.log(`READY run ${id}`)
   console.log(`API ${apiUrl}`)
   console.log(`WEB ${webUrl}`)
@@ -790,6 +893,81 @@ const capture = async (socketPath, evidence, feature, slug, width) => {
   return file
 }
 
+const decimalSeconds = (ms) => (ms / 1000).toFixed(Number.isInteger(ms) ? 3 : 4)
+const formatLapTime = (ms) =>
+  ms === null || ms === undefined
+    ? '—'
+    : `${Math.floor(ms / 60000)}:${ms % 60000 < 10000 ? '0' : ''}${decimalSeconds(ms % 60000)}`
+const formatLapTimeChange = (ms) => {
+  const rounded = Math.round(ms * 10) / 10
+  if (rounded === 0) return '0 ms/lap'
+  return `${rounded > 0 ? '+' : '−'}${Math.abs(rounded)} ms/lap`
+}
+const medianMs = (times) => {
+  if (!times.length) return null
+  const sorted = [...times].sort((left, right) => left - right)
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2
+}
+const lapTimeChangeMs = (laps) => {
+  if (laps.length < 3) return null
+  const count = laps.length
+  const meanLap = laps.reduce((sum, lap) => sum + lap.lap, 0) / count
+  const meanTime = laps.reduce((sum, lap) => sum + lap.timeMs, 0) / count
+  let numerator = 0
+  let denominator = 0
+  for (const lap of laps) {
+    numerator += (lap.lap - meanLap) * (lap.timeMs - meanTime)
+    denominator += (lap.lap - meanLap) ** 2
+  }
+  return denominator === 0 ? null : numerator / denominator
+}
+const italyStintExpectations = (comparison) => {
+  if (comparison.sampleSize !== ITALY_SAMPLE || comparison.deltaMs !== ITALY_DELTA) {
+    fail(
+      `Italy control drifted before stint checks: sampleSize=${comparison.sampleSize} deltaMs=${comparison.deltaMs}`
+    )
+  }
+  const rows = []
+  for (const [code, series] of [
+    ['LEC', comparison.driverA],
+    ['PIA', comparison.driverB]
+  ]) {
+    for (const stint of series.stints) {
+      const included = series.laps.filter(
+        (lap) => lap.included && lap.timeMs !== null && lap.lap >= stint.from && lap.lap <= stint.to
+      )
+      const median = medianMs(included.map((lap) => lap.timeMs))
+      const change = lapTimeChangeMs(included)
+      rows.push({
+        code,
+        from: stint.from,
+        to: stint.to,
+        button: `Laps ${stint.from}–${stint.to} ${code}`,
+        medianLabel: formatLapTime(median),
+        changeLabel: change === null ? '—' : formatLapTimeChange(change)
+      })
+    }
+  }
+  return rows
+}
+const assertItalyStintRows = (text, rows, width, phase) => {
+  for (const row of rows) {
+    if (!text.includes(row.button)) {
+      fail(`stint-analysis at ${width}px (${phase}): missing button "${row.button}"`, text.slice(0, 800))
+    }
+    const pattern = new RegExp(
+      `${row.button.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+${row.medianLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+${row.changeLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
+    )
+    if (!pattern.test(text)) {
+      fail(
+        `stint-analysis at ${width}px (${phase}): row ${row.button} must show ${row.medianLabel} and ${row.changeLabel}`,
+        text.slice(0, 1200)
+      )
+    }
+  }
+  if (/degradation/i.test(text)) fail(`stint-analysis at ${width}px (${phase}): stint copy must not say degradation`)
+}
+
 const drive = async () => {
   const feature = args[1]
   if (!feature) fail('Usage: control-race-pace drive <feature-id>')
@@ -965,6 +1143,99 @@ const drive = async () => {
       }
       files.push(await capture(socketPath, evidence, feature, 'settled', width))
     }
+  } else if (feature === 'stint-analysis') {
+    const path = '/?race=italy-2024&driverA=16&driverB=81'
+    const apiUrl = (live ? flag('--api-url', LIVE_API) : state.apiUrl).replace(/\/$/, '')
+    const comparison = await fetchJson(
+      `${apiUrl}/api/races/italy-2024/compare?driverA=16&driverB=81&from=1&to=53&filtered=true`,
+      live ? 90000 : 15000
+    )
+    let expectedRows = italyStintExpectations(comparison)
+    if (expectedRows.length !== 5) {
+      fail(`stint-analysis: expected 5 Italy stints from API, got ${expectedRows.length}`)
+    }
+    const fault = flag('--fault', null)
+    if (fault === 'pia-median') {
+      const row = expectedRows.find((item) => item.code === 'PIA' && item.from === 35)
+      row.medianLabel = formatLapTime(82586.5 + 1000)
+    } else if (fault === 'pia-trend') {
+      const row = expectedRows.find((item) => item.code === 'PIA' && item.from === 35)
+      row.changeLabel = formatLapTimeChange(2.1878224974200204 + 99.9)
+    } else if (fault === 'garbled-time') {
+      const row = expectedRows.find((item) => item.code === 'LEC' && item.from === 1)
+      row.medianLabel = '9:59.999'
+    } else if (fault && fault !== 'first-lap') {
+      fail(`Unknown --fault ${fault}. Use pia-median|pia-trend|garbled-time|first-lap`)
+    }
+    const tableTimeout = live ? 8000 : 5000
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await browserRpc(socketPath, { cmd: 'viewport', width, height })
+      await browserRpc(socketPath, { cmd: 'goto', url: `${origin}${path}` })
+      // Saved example also shows 46 of 53; wait until live data drops that banner.
+      const started = Date.now()
+      let text = ''
+      while (Date.now() - started < timeout) {
+        const err = await browserRpc(socketPath, { cmd: 'errors' })
+        const crash = observedCrash(err.errors)
+        if (crash) fail(`${feature} at ${width}px: observed toUpperCase crash: ${crash}`)
+        const body = await browserRpc(socketPath, { cmd: 'text' })
+        text = body.text
+        if (
+          text.includes('46 of 53 laps included')
+          && !text.includes('Saved example')
+          && !text.includes('API unavailable')
+          && !text.includes('Connecting to API')
+        ) break
+        await delay(300)
+      }
+      if (
+        !text.includes('46 of 53 laps included')
+        || text.includes('Saved example')
+        || text.includes('API unavailable')
+        || text.includes('Connecting to API')
+      ) {
+        fail(
+          `${feature} at ${width}px: timed out after ${timeout}ms waiting for live Italy data.`,
+          text.slice(0, 800)
+        )
+      }
+      // Fail fast when the stint table is absent (especially --live against an old frontend).
+      const tableStarted = Date.now()
+      while (Date.now() - tableStarted < tableTimeout && !text.includes('STINT ANALYSIS')) {
+        await delay(250)
+        const body = await browserRpc(socketPath, { cmd: 'text' })
+        text = body.text
+      }
+      if (!text.includes('STINT ANALYSIS')) {
+        fail(
+          `${feature} at ${width}px: Stint analysis table is missing on this frontend (no STINT ANALYSIS heading after ${tableTimeout}ms).`
+        )
+      }
+      assertItalyStintRows(text, expectedRows, width, 'full race')
+      files.push(await capture(socketPath, evidence, feature, 'italy-full', width))
+      await browserRpc(socketPath, { cmd: 'click', role: 'button', name: 'Laps 25–53 LEC', exact: true })
+      await waitDriveText(socketPath, '26 of 29 laps included', timeout, feature, width)
+      const selected = await browserRpc(socketPath, { cmd: 'text' })
+      const pageUrl = await browserRpc(socketPath, { cmd: 'url' })
+      if (!pageUrl.url.includes('from=25') || !pageUrl.url.includes('to=53')) {
+        fail(`${feature} at ${width}px: URL missing from=25&to=53 after stint click: ${pageUrl.url}`)
+      }
+      const firstLap = await browserRpc(socketPath, { cmd: 'comboboxLabel', name: 'First lap' })
+      const lastLap = await browserRpc(socketPath, { cmd: 'comboboxLabel', name: 'Last lap' })
+      const wantFirst = fault === 'first-lap' ? 'First lap, 3' : 'First lap, 25'
+      if (firstLap.label !== wantFirst) {
+        fail(
+          `${feature} at ${width}px: First lap combobox is "${firstLap.label}" (want "${wantFirst}")`
+        )
+      }
+      if (lastLap.label !== 'Last lap, 53') {
+        fail(
+          `${feature} at ${width}px: Last lap combobox is "${lastLap.label}" (want "Last lap, 53")`
+        )
+      }
+      assertItalyStintRows(selected.text, expectedRows, width, 'after range cut')
+      files.push(await capture(socketPath, evidence, feature, 'italy-selected', width))
+    }
   } else {
     fail(`Unknown feature ${feature}. See features/README.md`)
   }
@@ -1029,12 +1300,13 @@ const ensureLiveBrowser = async (evidence) => {
   return socketPath
 }
 const stopLiveBrowser = async (evidence) => {
+  if (!evidence) return
   const pidFile = join(evidence, 'live-browser', 'browser.pid')
   const pids = new Set()
   if (existsSync(pidFile)) pids.add(Number(readFileSync(pidFile, 'utf8').trim()))
   if (liveBrowser.pid) pids.add(liveBrowser.pid)
   for (const entry of readLiveBrowsers()) {
-    if (!evidence || entry.evidence === evidence) pids.add(entry.pid)
+    if (entry.evidence === evidence) pids.add(entry.pid)
   }
   for (const pid of pids) {
     if (!pid) continue
@@ -1106,13 +1378,16 @@ const cleanup = async () => {
   const root = runRoot(id)
   const evidence = process.env.RACEPACE_EVIDENCE || join(root, 'evidence')
   await stopRememberedLiveBrowsers({ allRuns, id, evidenceHint: evidence })
+  await stopLiveBrowser(evidence)
   const state = readStateIfPresent(id)
   if (state) {
     try { await browserRpc(state.socketPath, { cmd: 'close' }) } catch {}
     await stopPid(state.browserPid)
     await stopPid(state.webPid)
     await stopPid(state.apiPid)
+    await stopPid(state.launchPid)
   }
+  releaseCheckout(id)
   if (existsSync(join(root, 'scratch'))) rmSync(join(root, 'scratch'), { recursive: true, force: true })
   if (readCurrent() === id && existsSync(currentFile)) {
     const remaining = listActiveRunIds()
@@ -1143,7 +1418,7 @@ const usage = () => {
   console.log(`control-race-pace launch
 control-race-pace doctor [--target local|live] [--live] [--api-fixture DIR] [--front-url URL] [--api-url URL] [--ui-watch-ms MS]
 control-race-pace mismatch [--api-fixture DIR] [--front-url URL] [--api-url URL]
-control-race-pace drive <italy-default|classification-finish-status|australia-vsc|race-selection-share|saved-example|gap-chart> [--live]
+control-race-pace drive <italy-default|classification-finish-status|australia-vsc|stint-analysis|gap-chart|race-selection-share|saved-example> [--live]
 control-race-pace browser <goto|click|fill|press|wait|screenshot|snapshot|text|errors|viewport|scroll> ...
 control-race-pace cleanup [--all-runs]
   Cleanup without RACEPACE_RUN_ID uses the single active run, or exits listing active run ids.
@@ -1153,6 +1428,8 @@ control-race-pace tests`)
 try {
   if (cmd === '--registry-update') {
     applyRegistryUpdate(JSON.parse(args[1] || '{}'))
+  } else if (cmd === '--checkout-update') {
+    applyCheckoutUpdate(JSON.parse(args[1] || '{}'))
   } else if (cmd === 'launch') await launch()
   else if (cmd === 'doctor') await doctor()
   else if (cmd === 'mismatch') {
@@ -1161,7 +1438,7 @@ try {
         frontUrl: flag('--front-url', LIVE_FRONT),
         apiUrl: flag('--api-url', LIVE_API),
         fixtureDir: flag('--api-fixture', null),
-        evidenceDir: flag('--evidence', process.env.RACEPACE_EVIDENCE || join('/tmp/race-pace-verify', 'mismatch')),
+        evidenceDir: flag('--evidence', process.env.RACEPACE_EVIDENCE || join(VERIFY_ROOT, 'mismatch')),
         compareLocalDemo: !flag('--api-fixture', null),
         requireControls: !flag('--api-fixture', null),
         requireCatalogV2: !flag('--api-fixture', null)
@@ -1180,6 +1457,11 @@ try {
   else if (cmd === 'tests') await tests()
   else usage()
 } catch (error) {
+  if (claimedCheckoutId) {
+    const id = claimedCheckoutId
+    stopPartialLaunch(id)
+    releaseCheckout(id)
+  }
   if (!error?.alreadyReported) console.error(`FAIL ${error.stack || error.message || String(error)}`)
   process.exit(1)
 }

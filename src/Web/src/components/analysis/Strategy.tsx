@@ -1,9 +1,10 @@
-import { seconds, type Series } from '../../data'
+import { seconds, type Comparison, type Series } from '../../data'
 import { Compound } from '../tyres/Compound'
+import { StintBar } from '../tyres/StintBar'
 import { lapPosition, type Cursor } from './cursor'
 import { NeutralizationBands } from './NeutralizationBands'
 import { Scrubber } from './Scrubber'
-import { tyreColors } from '../tyres/tyres'
+import { StintTable } from './StintTable'
 
 const pitTime = (pit: Series['pits'][number]) =>
   [
@@ -13,10 +14,20 @@ const pitTime = (pit: Series['pits'][number]) =>
     .filter(Boolean)
     .join(' · ') || 'Time unavailable'
 
-export const Strategy = ({ value, lap, select }: Cursor) => {
+export const Strategy = ({
+  value,
+  lap,
+  select,
+  fullRace,
+  fullRaceFailed,
+  onSelectStint
+}: Cursor & {
+  fullRace?: Comparison
+  fullRaceFailed?: boolean
+  onSelectStint: (from: number, to: number) => void
+}) => {
   const { from, to, driverA, driverB } = value
   const drivers = [driverA, driverB]
-  const width = 100 / (to - from + 1)
   const visible = (series: Series) => series.stints.filter((stint) => stint.to >= from && stint.from <= to)
   const compounds = new Set(
     drivers.flatMap((driver) => visible(driver).map((stint) => stint.compound || 'Unknown'))
@@ -38,34 +49,9 @@ export const Strategy = ({ value, lap, select }: Cursor) => {
           {drivers.map((driver) => (
             <div key={driver.number} className="relative h-8 rounded bg-ink">
               <span className="absolute top-1 -left-16 text-sm font-bold">{driver.code}</span>
-              {visible(driver).map((stint) => {
-                const start = Math.max(stint.from, from)
-                const length = Math.min(stint.to, to) - start + 1
-                const name = stint.compound || 'Unknown'
-                return (
-                  <div
-                    key={start}
-                    className="absolute grid h-full place-items-center overflow-hidden rounded-sm border-x border-panel text-xs font-bold text-ink"
-                    style={{
-                      background: tyreColors[name] ?? '#99a1af',
-                      left: `${(start - from) * width}%`,
-                      width: `${length * width}%`
-                    }}
-                  >
-                    {length * width >= 8 && (
-                      <span>
-                        {name === 'Unknown' ? '?' : name[0]}
-                        {length * width > 16 && (
-                          <span className="hidden sm:inline">
-                            {' '}
-                            · {length} {length === 1 ? 'lap' : 'laps'}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                )
-              })}
+              {visible(driver).map((stint) => (
+                <StintBar key={stint.from} stint={stint} from={from} to={to} />
+              ))}
               {driver.pits
                 .filter((pit) => pit.lap >= from && pit.lap <= to)
                 .map((pit) => (
@@ -80,6 +66,7 @@ export const Strategy = ({ value, lap, select }: Cursor) => {
           <Scrubber value={value} lap={lap} select={select} label="Tyre strategy cursor" />
         </div>
       </div>
+      <StintTable value={value} fullRace={fullRace} failed={fullRaceFailed} onSelect={onSelectStint} />
       <div className="mt-5 grid gap-3 text-xs sm:grid-cols-2">
         {drivers.map((driver) => {
           const pits = driver.pits.filter((pit) => pit.lap >= from && pit.lap <= to)
