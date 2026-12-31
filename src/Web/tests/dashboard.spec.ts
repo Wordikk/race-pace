@@ -146,7 +146,9 @@ const mock = async (
   state: {
     offline?: boolean
     hold?: Promise<void>
+    delay?: number
     failFullRace?: boolean
+    failGap?: boolean
     failRace?: string
     requests?: string[]
     path?: string
@@ -164,6 +166,7 @@ const mock = async (
   )
   await page.route('**/api/races**', async (route) => {
     await state.hold
+    if (state.delay) await new Promise((resolve) => setTimeout(resolve, state.delay))
     const url = new URL(route.request().url())
     state.requests?.push(url.pathname + url.search)
     if (state.offline) return route.fulfill({ status: 503 })
@@ -172,6 +175,13 @@ const mock = async (
     if (url.pathname.endsWith('/drivers')) return route.fulfill({ json: race ? rosterFor(race.id) : drivers })
     if (url.pathname.endsWith('/classification'))
       return route.fulfill({ json: race ? classification(race) : {} })
+    if (
+      state.failGap &&
+      url.pathname.endsWith('/compare') &&
+      url.searchParams.get('from') === '1' &&
+      url.searchParams.get('filtered') === 'false'
+    )
+      return route.fulfill({ status: 503 })
     if (
       state.failFullRace &&
       race &&
@@ -183,6 +193,17 @@ const mock = async (
     return route.fulfill({ json: race ? comparison(race, url.searchParams) : races })
   })
   await page.goto(state.path ?? '/')
+}
+
+const gapTicks = (page: Page) =>
+  page.locator('[data-chart="gap"] span').filter({ hasText: /^\d+$/ })
+
+const expectHeldGap = async (page: Page) => {
+  const held = page.locator('[aria-busy="true"]')
+  await expect(held).toBeVisible()
+  await expect(held).toHaveCSS('opacity', '0.6')
+  const loading = page.getByRole('status').filter({ hasText: 'Loading race data…' })
+  await expect(loading).toHaveText('Loading race data…')
 }
 
 test('saved comparison works while API wakes and is removed on selection change', async ({ page }) => {
@@ -758,3 +779,57 @@ for (const path of returnToItalyCases) {
     )
   })
 }
+
+test('a delayed range change marks the held Gap chart busy and dimmed', async ({ page }) => {
+  const state: { delay?: number } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^1$/ })).toBeVisible()
+  state.delay = 1000
+  const row = page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ })
+  await row.locator('td').nth(2).click()
+  await expect(page).toHaveURL(/from=21&to=53/)
+  await expectHeldGap(page)
+  await expect(gapTicks(page).filter({ hasText: /^1$/ })).toHaveCount(0)
+  await expect(gapTicks(page).filter({ hasText: /^21$/ })).toBeVisible()
+  state.delay = 0
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^21$/ })).toBeVisible()
+})
+
+test('a delayed driver change does not keep the previous pair Gap chart', async ({ page }) => {
+  const state: { delay?: number } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.getByText(/LEC minus PIA/)).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  state.delay = 1000
+  await choose(page, 'Driver A', 'VER · Max Verstappen · Red Bull')
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expect(page.locator('[data-chart="gap"]')).toHaveCount(0)
+  await expect(page.getByText('Loading lap times from lap 1…')).toBeVisible()
+  state.delay = 0
+  await expect(page.getByText(/VER minus PIA/)).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+})
+
+test('a Gap prefix error drops the held chart and shows the API error', async ({ page }) => {
+  const state: { delay?: number; failGap?: boolean } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  state.delay = 1000
+  state.failGap = true
+  const row = page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ })
+  await row.locator('td').nth(2).click()
+  await expect(page).toHaveURL(/from=21&to=53/)
+  await expectHeldGap(page)
+  await expect(page.getByText(/API unavailable/)).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toHaveCount(0)
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+})

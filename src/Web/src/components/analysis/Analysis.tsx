@@ -18,6 +18,8 @@ export const Analysis = ({
   onSelectStint,
   chart,
   gapSource,
+  gapFrom,
+  gapTo,
   onChart
 }: {
   value: Comparison
@@ -26,6 +28,8 @@ export const Analysis = ({
   onSelectStint: (from: number, to: number) => void
   chart: Chart
   gapSource?: Comparison
+  gapFrom?: number
+  gapTo?: number
   onChart: (chart: Chart) => void
 }) => {
   const { driverA, driverB, from, to } = value
@@ -39,7 +43,10 @@ export const Analysis = ({
     select(startLap)
   }
   const cursor = { value, lap: shownLap, select }
-  const gap = chart === 'gap' && gapSource ? gapTrace(gapSource.driverA, gapSource.driverB, from, to) : undefined
+  const chartFrom = gapFrom ?? from
+  const chartTo = gapTo ?? to
+  const gapValue = chartFrom === from && chartTo === to ? value : { ...value, from: chartFrom, to: chartTo }
+  const gap = chart === 'gap' && gapSource ? gapTrace(gapSource.driverA, gapSource.driverB, chartFrom, chartTo) : undefined
   const gapAtLap = gap?.points.find((point) => point.lap === shownLap)?.gapMs
   return (
     <>
@@ -105,7 +112,7 @@ export const Analysis = ({
       </div>
       {chart === 'gap' ? (
         gapSource ? (
-          <GapPlot {...cursor} source={gapSource} fullRace={fullRace} />
+          <GapPlot {...cursor} value={gapValue} source={gapSource} fullRace={fullRace} />
         ) : (
           <p className="mt-6 text-sm text-muted">Loading lap times from lap 1…</p>
         )

@@ -169,6 +169,8 @@ const App = () => {
                     onSelectStint={(from, to) => dashboard.navigate({ from, to })}
                     chart={selection.chart}
                     gapSource={gapSource}
+                    gapFrom={selection.from}
+                    gapTo={selection.to}
                     onChart={(chart) => dashboard.navigate({ chart })}
                   />
                 )}

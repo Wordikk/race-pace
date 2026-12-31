@@ -312,24 +312,36 @@ export const useComparison = () => {
     gapResult.data.to === selection.to
       ? gapResult.data
       : undefined
+  const samePair = (value?: Comparison) =>
+    Boolean(
+      value &&
+        selection &&
+        race &&
+        value.race.id === selection.race &&
+        value.race.source === race.source &&
+        value.driverA.number === selection.driverA &&
+        value.driverB.number === selection.driverB
+    )
+  const coversGap = (value?: Comparison) =>
+    Boolean(samePair(value) && value && selection && value.from === 1 && value.to >= selection.to)
   const liveGap =
-    chart !== 'gap' || !comparison
+    chart !== 'gap' || !selection
       ? undefined
-      : selection && selection.from === 1 && comparison.from === 1
-        ? comparison
+      : selection.from === 1 && fresh && fresh.from === 1 && samePair(fresh)
+        ? fresh
         : gapLive
   if (liveGap) retainedGap.current = liveGap
+  const gapFailed = Boolean(needGapPrefix && gapResult.failed)
   const heldGap =
-    !liveGap &&
-    !gapResult.failed &&
-    comparison &&
-    retainedGap.current?.race.id === comparison.race.id &&
-    retainedGap.current.race.source === comparison.race.source &&
-    retainedGap.current.driverA.number === comparison.driverA.number &&
-    retainedGap.current.driverB.number === comparison.driverB.number
-      ? retainedGap.current
+    chart === 'gap' && !liveGap && !gapFailed && !result.failed
+      ? coversGap(retainedGap.current)
+        ? retainedGap.current
+        : coversGap(fullRace)
+          ? fullRace
+          : undefined
       : undefined
   const gapSource = liveGap ?? heldGap
+  const gapHeld = Boolean(gapSource && selection && (!fresh || !liveGap || fresh.from !== selection.from || fresh.to !== selection.to))
   const ready = Boolean(fresh)
   const failed = Boolean(
     catalog.failed ||
@@ -410,6 +422,7 @@ export const useComparison = () => {
     fullRaceFailed,
     classification,
     gapSource,
+    gapHeld,
     shareUrl,
     navigate,
     empty,
