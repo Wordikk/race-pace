@@ -9,6 +9,8 @@ export const raceSwitches = [
   { option: 'Australian Grand Prix 2025', id: 'australia-2025' }
 ] as const
 
+export const gapRaceSwitches = raceSwitches.slice(0, 2)
+
 export const installLayoutShiftProbe = async (page: Page) => {
   await page.addInitScript(() => {
     const state = { raw: 0, standard: 0 }
@@ -75,4 +77,20 @@ export const expectStableRaceSwitch = async (
   expect(shift.raw).toBeLessThan(0.01)
   expect(shift.standard).toBeLessThan(0.01)
   return shift
+}
+
+export const expectGapKeptAcrossRaceSwitch = async (
+  page: Page,
+  option: string,
+  hold: Promise<void>,
+  release: () => void
+) => {
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expectStableRaceSwitch(page, option, hold, release)
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(page.getByText(new RegExp('^Gap [+-]\\d'))).toBeVisible()
 }

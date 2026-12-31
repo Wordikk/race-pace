@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
-import { expectStableRaceSwitch, installLayoutShiftProbe, raceSwitches, waitForRaceReady } from './layout-shift'
+import {
+  expectGapKeptAcrossRaceSwitch,
+  expectStableRaceSwitch,
+  gapRaceSwitches,
+  installLayoutShiftProbe,
+  raceSwitches,
+  waitForRaceReady
+} from './layout-shift'
 import { choose, picker } from './picker'
 
 test('real API replaces the preview and restores a custom comparison', async ({ page }) => {
@@ -343,5 +350,26 @@ test('race change keeps the selector and page layout still', async ({ page }) =>
       releaseHold = resolve
     })
     await expectStableRaceSwitch(page, step.option, hold, releaseHold)
+  }
+})
+
+test('race change keeps the Gap chart selected', async ({ page }) => {
+  await installLayoutShiftProbe(page)
+  let releaseHold = () => {}
+  let hold = Promise.resolve()
+  await page.route('**/api/races/**', async (route) => {
+    if (!route.request().url().includes('/italy-2024/')) await hold
+    await route.continue()
+  })
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await waitForRaceReady(page)
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  for (const step of gapRaceSwitches) {
+    hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await expectGapKeptAcrossRaceSwitch(page, step.option, hold, releaseHold)
   }
 })
