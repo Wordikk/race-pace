@@ -1,13 +1,11 @@
 import { ArrowLeftRight, Flag } from 'lucide-react'
-import { useComparison } from '../../data'
+import { raceLabel, useComparison } from '../../data'
 import { Picker } from './Picker'
 
 type Dashboard = ReturnType<typeof useComparison>
 
 export const Controls = ({ races, race, drivers, selection, navigate }: Dashboard) => {
   if (!races?.length) return null
-  const raceName = (item: { name: string; year: number }) =>
-    item.name.includes(String(item.year)) ? item.name : `${item.name} ${item.year}`
   const picker = (side: 'driverA' | 'driverB', label: string) => {
     if (!drivers || !selection) return null
     const current = drivers.find((driver) => driver.number === selection[side])
@@ -45,7 +43,7 @@ export const Controls = ({ races, race, drivers, selection, navigate }: Dashboar
         icon={<Flag className="shrink-0 text-lime" size={20} />}
         options={[
           ...(!race ? [{ value: '', label: 'Choose a race', disabled: true }] : []),
-          ...races.map((item) => ({ value: item.id, label: raceName(item) }))
+          ...races.map((item) => ({ value: item.id, label: raceLabel(item) }))
         ]}
       />
       {picker('driverA', 'Driver A')}
