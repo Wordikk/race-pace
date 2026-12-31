@@ -1,0 +1,39 @@
+# Race selection and share
+
+The user picks one of six grands prix and two different drivers, optionally swaps them, and copies a URL that restores race, drivers, lap range, and Clean laps.
+
+## Sub-features
+
+- `select-race` lists six races in the Race combobox.
+- `select-drivers` lists that race's drivers and disables the driver already chosen on the other side.
+- `select-swap` exchanges Driver A and Driver B.
+- `select-share` copies a URL that restores the same view after reload.
+
+## How to get to it (user POV)
+
+- Use the Race, Driver A, and Driver B comboboxes at the top of the dashboard.
+- Press the round `Swap drivers` button between the driver pickers.
+- Press `Share view` in the header, then open the copied link.
+
+## Driving it with control-race-pace
+
+Preconditions:
+
+- Default Italy comparison is live.
+- Six synthetic races are in the catalog: Italy, Britain, Abu Dhabi 2024, Australia 2025, Belgium and São Paulo 2026.
+
+- **Open race list.** Run `control-race-pace browser click --role combobox --name "Race"`. The listbox named `Race` shows six options, including `British Grand Prix 2024` and `Australian Grand Prix 2025`.
+- **Change race.** Run `control-race-pace browser click --role option --name "Australian Grand Prix 2025" --exact`. Wait for `48 of 57 laps included`.
+- **Change Driver A.** Run `control-race-pace browser click --role combobox --name "Driver A"` then choose an enabled option such as `NOR · Lando Norris · McLaren` when that driver is in the race.
+- **Swap.** Run `control-race-pace browser click --role button --name "Swap drivers"`. Driver A and Driver B exchange.
+- **Share.** Run `control-race-pace browser click --role button --name "Share view"`. The button text becomes `Copied` when the clipboard write succeeds; otherwise a `Copy view URL` field appears.
+- **Mapped drive.** Run `control-race-pace drive race-selection-share` for the race-change happy path.
+- **Proof.** Screenshot shows the restored race name. The share URL contains `race=`, `driverA=`, `driverB=`, `from=`, `to=`, and `filtered=`.
+
+## Gotchas
+
+- Combobox accessible names include the current value (`Race, Italian Grand Prix 2024`). Match with `--name "Race"`, not the full string, unless using `--exact`.
+- Driver option labels are `CODE · Name · Team`. The other selected driver is disabled, not omitted.
+- Clipboard permission can fail in headless Chrome; the manual `Copy view URL` field is still a valid share path.
+- Changing race resets drivers to that race's default pair. Do not expect Leclerc–Piastri to survive every race change.
+
