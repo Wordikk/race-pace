@@ -906,6 +906,14 @@ const drive = async () => {
       }
       files.push(await capture(socketPath, evidence, feature, 'share-restored', width))
     }
+  } else if (feature === 'gap-chart') {
+    const path = '/?race=italy-2024&driverA=16&driverB=81&chart=gap'
+    for (const [width, height] of [[1280, 800], [360, 800]]) {
+      await openView(path, '46 of 53 laps included', width, height, ['Gap is the running sum', 'LEC', 'PIA'])
+      const body = await browserRpc(socketPath, { cmd: 'text' })
+      if (!body.text.includes('Gap')) fail(`${feature} at ${width}px: Gap heading missing`)
+      files.push(await capture(socketPath, evidence, feature, 'italy-gap', width))
+    }
   } else if (feature === 'saved-example') {
     for (const [width, height] of [[1280, 800], [360, 800]]) {
       await browserRpc(socketPath, { cmd: 'viewport', width, height })
@@ -1122,7 +1130,7 @@ const usage = () => {
   console.log(`control-race-pace launch
 control-race-pace doctor [--target local|live] [--live] [--api-fixture DIR] [--front-url URL] [--api-url URL] [--ui-watch-ms MS]
 control-race-pace mismatch [--api-fixture DIR] [--front-url URL] [--api-url URL]
-control-race-pace drive <italy-default|classification-finish-status|australia-vsc|race-selection-share|saved-example> [--live]
+control-race-pace drive <italy-default|classification-finish-status|australia-vsc|race-selection-share|saved-example|gap-chart> [--live]
 control-race-pace browser <goto|click|fill|press|wait|screenshot|snapshot|text|errors|viewport|scroll> ...
 control-race-pace cleanup [--all-runs]
   Cleanup without RACEPACE_RUN_ID uses the single active run, or exits listing active run ids.

@@ -4,19 +4,46 @@ import '@fontsource/barlow-condensed/latin-700.css'
 import './style.css'
 import { createRoot } from 'react-dom/client'
 import { LoaderCircle, RotateCcw } from 'lucide-react'
-import { initialRace, sourceLabel, useComparison } from './data'
+import { defaultDrivers, driverCode, initialRace, missingPairMessage, sourceLabel, useComparison } from './data'
 import { Analysis } from './components/analysis/Analysis'
 import { Filters } from './components/analysis/Filters'
 import { ClassificationCard } from './components/classification/Classification'
 import { Controls } from './components/controls/Controls'
+import { Notice } from './components/layout/Notice'
 import { StableSlot } from './components/layout/StableSlot'
+import { SamePair } from './components/same-pair/SamePair'
 import { HeaderActions } from './components/layout/HeaderActions'
 import { Summary } from './components/summary/Summary'
 
 const App = () => {
   const dashboard = useComparison()
-  const { comparison, classification, selection, race, failed, preview, retry, empty, shareUrl, ready } = dashboard
+  const {
+    comparison,
+    classification,
+    selection,
+    race,
+    drivers,
+    races,
+    failed,
+    preview,
+    retry,
+    empty,
+    shareUrl,
+    missing,
+    ready,
+    gapSource
+  } = dashboard
   const reserve = !comparison && !failed && !empty
+  const openDefault = () =>
+    dashboard.navigate({
+      race: initialRace,
+      driverA: defaultDrivers.driverA,
+      driverB: defaultDrivers.driverB,
+      from: 1,
+      filtered: true
+    })
+  const codeA = driverCode(drivers, selection?.driverA)
+  const codeB = driverCode(drivers, selection?.driverB)
   return (
     <>
       <header className="border-b border-edge">
@@ -53,6 +80,7 @@ const App = () => {
           )}
         </div>
         <Controls {...dashboard} />
+        {missing.length > 0 && <Notice>{missingPairMessage(missing)}</Notice>}
         <StableSlot reserve={reserve}>
           {(preview || failed) && (
             <div role="status" className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted">
@@ -86,7 +114,7 @@ const App = () => {
                 {empty ? (
                   <div className="text-center">
                     <p>{race ? 'This race does not have two drivers.' : 'This race is not in the demo.'}</p>
-                    <button className="action mt-4" onClick={() => dashboard.navigate({ race: initialRace })}>
+                    <button className="action mt-4" onClick={openDefault}>
                       Open default comparison
                     </button>
                   </div>
@@ -100,6 +128,16 @@ const App = () => {
             )
           )}
         </StableSlot>
+        {races && race && selection && codeA && codeB && (
+          <SamePair
+            races={races}
+            race={race}
+            codeA={codeA}
+            codeB={codeB}
+            filtered={selection.filtered}
+            onOpen={(raceId) => dashboard.navigate({ race: raceId })}
+          />
+        )}
         {classification && selection && (
           <ClassificationCard
             key={classification.race.id}
@@ -112,7 +150,7 @@ const App = () => {
         {race && selection && (
           <section className="panel p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="heading">Lap times</h2>
+              <h2 className="heading">{selection.chart === 'gap' ? 'Gap' : 'Lap times'}</h2>
               <Filters value={{ ...selection, race }} navigate={dashboard.navigate} />
             </div>
             <StableSlot reserve={reserve}>
@@ -120,13 +158,16 @@ const App = () => {
                 <Analysis
                   key={`${comparison.race.id}-${comparison.driverA.number}-${comparison.driverB.number}-${comparison.from}-${comparison.to}-${comparison.filtered}`}
                   value={comparison}
+                  chart={selection.chart}
+                  gapSource={gapSource}
+                  onChart={(chart) => dashboard.navigate({ chart })}
                 />
               )}
             </StableSlot>
           </section>
         )}
         {failed && !comparison && !empty && (
-          <button className="action" onClick={() => dashboard.navigate({ race: initialRace })}>
+          <button className="action" onClick={openDefault}>
             Open default comparison
           </button>
         )}

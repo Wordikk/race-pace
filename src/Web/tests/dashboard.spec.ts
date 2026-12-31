@@ -5,24 +5,47 @@ import { choose, picker } from './picker'
 
 const races: Race[] = [
   { id: 'italy-2024', name: 'Italian Grand Prix', year: 2024, totalLaps: 53, source: 'synthetic' },
-  { id: 'britain-2024', name: 'British Grand Prix', year: 2024, totalLaps: 52, source: 'openf1' }
+  { id: 'britain-2024', name: 'British Grand Prix', year: 2024, totalLaps: 52, source: 'openf1' },
+  { id: 'belgium-2026', name: 'Belgian Grand Prix', year: 2026, totalLaps: 44, source: 'synthetic' },
+  { id: 'australia-2025', name: 'Australian Grand Prix', year: 2025, totalLaps: 57, source: 'synthetic' }
 ]
 const drivers = [
   { number: 16, code: 'LEC', name: 'Charles Leclerc', color: '#f44354', team: 'Ferrari', finishStatus: 'finished' as const },
   { number: 81, code: 'PIA', name: 'Oscar Piastri', color: '#ff8700', team: 'McLaren', finishStatus: 'finished' as const },
-  { number: 4, code: 'NOR', name: 'Lando Norris', color: '#ff8700', team: 'McLaren', finishStatus: 'dnf' as const }
+  { number: 4, code: 'NOR', name: 'Lando Norris', color: '#ff8700', team: 'McLaren', finishStatus: 'dnf' as const },
+  { number: 1, code: 'VER', name: 'Max Verstappen', color: '#3671c6', team: 'Red Bull', finishStatus: 'finished' as const },
+  { number: 3, code: 'RIC', name: 'Daniel Ricciardo', color: '#6692ff', team: 'RB', finishStatus: 'finished' as const },
+  { number: 22, code: 'TSU', name: 'Yuki Tsunoda', color: '#6692ff', team: 'RB', finishStatus: 'dnf' as const },
+  { number: 10, code: 'GAS', name: 'Pierre Gasly', color: '#0093cc', team: 'Alpine', finishStatus: 'finished' as const }
 ]
+const belgiumDrivers = [
+  drivers[0],
+  drivers[1],
+  { ...drivers[2], number: 1, finishStatus: 'finished' as const },
+  { ...drivers[3], number: 3 }
+]
+const britainDrivers = drivers.map((driver) =>
+  driver.code === 'GAS' ? { ...driver, finishStatus: 'dns' as const } : driver
+)
+const rosterFor = (raceId: string) =>
+  raceId === 'belgium-2026' ? belgiumDrivers : raceId === 'britain-2024' ? britainDrivers : drivers
 const comparison = (race: Race, params: URLSearchParams): Comparison => {
+  const roster = rosterFor(race.id)
   const from = Number(params.get('from') || 1)
   const to = Number(params.get('to') || race.totalLaps)
   const filtered = params.get('filtered') !== 'false'
   const series = (number: number): Series => {
+    const driver = roster.find((item) => item.number === number)!
+    const dns = driver.finishStatus === 'dns'
     const laps = Array.from({ length: to - from + 1 }, (_, i) => {
       const lap = from + i
       const neutralized = race.id === 'britain-2024' && (lap === 30 || lap === 31) ? ('vsc' as const) : null
-      const included = lap !== 12 && (!filtered || (![1, 20, 21].includes(lap) && !neutralized))
-      const timeMs =
-        lap === 12 && number === 16 ? null : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
+      const included = !dns && lap !== 12 && (!filtered || (![1, 20, 21].includes(lap) && !neutralized))
+      const timeMs = dns
+        ? null
+        : lap === 12 && number === 16
+          ? null
+          : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
       return { lap, included, timeMs, neutralized }
     })
     const times = laps
@@ -32,19 +55,19 @@ const comparison = (race: Race, params: URLSearchParams): Comparison => {
       ? (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2
       : null
     return {
-      ...drivers.find((item) => item.number === number)!,
+      ...driver,
       medianMs,
       laps,
       pits: [{ lap: 20, laneMs: 23670, stopMs: number === 16 ? null : 2230 }],
       stints: [
         { from: 1, to: 20, compound: 'MEDIUM' },
-        { from: 21, to: race.totalLaps, compound: number === 4 ? null : 'HARD' }
+        { from: 21, to: race.totalLaps, compound: number === 4 || number === 1 ? null : 'HARD' }
       ]
     }
   }
   const driverA = series(Number(params.get('driverA') || 16))
   const driverB = series(Number(params.get('driverB') || 81))
-  const sampleSize = driverA.laps.filter((lap) => lap.included).length
+  const sampleSize = driverA.laps.filter((lap, index) => lap.included && driverB.laps[index]?.included).length
   return {
     race,
     driverA,
@@ -66,7 +89,10 @@ const classification = (race: Race): Classification => ({
   ]
 })
 
-const mock = async (page: Page, state: { offline?: boolean; hold?: Promise<void> } = {}) => {
+const mock = async (
+  page: Page,
+  state: { offline?: boolean; hold?: Promise<void>; failRace?: string; requests?: string[] } = {}
+) => {
   await page.route('**/demo.json', (route) =>
     route.fulfill({
       json: {
@@ -79,10 +105,12 @@ const mock = async (page: Page, state: { offline?: boolean; hold?: Promise<void>
   )
   await page.route('**/api/races**', async (route) => {
     await state.hold
-    if (state.offline) return route.fulfill({ status: 503 })
     const url = new URL(route.request().url())
+    state.requests?.push(url.pathname + url.search)
+    if (state.offline) return route.fulfill({ status: 503 })
     const race = races.find((item) => url.pathname.includes(item.id))
-    if (url.pathname.endsWith('/drivers')) return route.fulfill({ json: drivers })
+    if (state.failRace && race?.id === state.failRace) return route.fulfill({ status: 503 })
+    if (url.pathname.endsWith('/drivers')) return route.fulfill({ json: race ? rosterFor(race.id) : drivers })
     if (url.pathname.endsWith('/classification'))
       return route.fulfill({ json: race ? classification(race) : {} })
     return route.fulfill({ json: race ? comparison(race, url.searchParams) : races })
@@ -185,9 +213,10 @@ test('range, sample, race and share link restore', async ({ page, context }) => 
   await expect(page.getByText('No stops in range')).toHaveCount(2)
   await choose(page, 'Race', 'British Grand Prix 2024')
   await expect(page.getByText('Data · OpenF1')).toBeVisible()
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await expect(page.getByText(/of 52 laps included/)).toBeVisible()
   await choose(page, 'Driver A', 'NOR · Lando Norris · McLaren')
   await choose(page, 'First lap', '24')
-  await page.getByText('Clean laps', { exact: true }).click()
   await expect(page.getByText('29 of 29 laps included')).toBeVisible()
   await expect(page.getByText(/^unknown$/i).first()).toBeVisible()
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
@@ -199,6 +228,122 @@ test('range, sample, race and share link restore', async ({ page, context }) => 
   await expect(picker(page, 'Driver A')).toContainText('Lando Norris')
   await expect(page.getByText('29 of 29 laps included')).toBeVisible()
   await expect(page.getByRole('checkbox')).not.toBeChecked()
+})
+
+test('keeps the driver pair by code and Clean laps when the race changes', async ({ page }) => {
+  await mock(page)
+  await choose(page, 'Driver A', 'VER · Max Verstappen · Red Bull')
+  await choose(page, 'Driver B', 'NOR · Lando Norris · McLaren')
+  await choose(page, 'Last lap', '10')
+  await page.getByText('Clean laps', { exact: true }).click()
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await expect(page.getByText(/of 44 laps included/)).toBeVisible()
+  await expect(page).toHaveURL(/driverA=3/)
+  await expect(page).toHaveURL(/driverB=1/)
+  await page.goBack()
+  await expect(picker(page, 'Race')).toContainText('Italian Grand Prix')
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await page.goForward()
+  await expect(picker(page, 'Race')).toContainText('Belgian Grand Prix')
+  await expect(page).toHaveURL(/driverA=3/)
+})
+
+test('shows a message when a carried driver is absent and keeps numeric links', async ({ page }) => {
+  await mock(page)
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  await choose(page, 'Driver A', 'TSU · Yuki Tsunoda · RB')
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('TSU is not in this race.')).toBeVisible()
+  await page.goto('/?race=britain-2024&driverA=10&driverB=16')
+  await expect(picker(page, 'Driver A')).toContainText('Pierre Gasly')
+  await expect(page.getByText('No common laps')).toBeVisible()
+  await page.goto('/?race=belgium-2026&driverA=3&driverB=1')
+  await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+})
+
+test('keeps the present side when the other driver is missing after a race change', async ({ page }) => {
+  await mock(page)
+  await page.goto('/?race=italy-2024&driverA=3&driverB=16')
+  await expect(picker(page, 'Driver A')).toContainText('Daniel Ricciardo')
+  await expect(picker(page, 'Driver B')).toContainText('Charles Leclerc')
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('RIC is not in this race.')).toBeVisible()
+  await expect(picker(page, 'Driver A')).toContainText('Oscar Piastri')
+  await expect(picker(page, 'Driver B')).toContainText('Charles Leclerc')
+  await expect(page).toHaveURL(/driverA=81/)
+  await expect(page).toHaveURL(/driverB=16/)
+
+  await page.goto('/?race=italy-2024&driverA=16&driverB=3')
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver B')).toContainText('Daniel Ricciardo')
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('RIC is not in this race.')).toBeVisible()
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver B')).toContainText('Oscar Piastri')
+  await expect(page).toHaveURL(/driverA=16/)
+  await expect(page).toHaveURL(/driverB=81/)
+
+  await page.goto('/?race=italy-2024&driverA=3&driverB=4')
+  await expect(picker(page, 'Driver A')).toContainText('Daniel Ricciardo')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await choose(page, 'Race', 'Belgian Grand Prix 2026')
+  await expect(page.getByText('RIC is not in this race.')).toBeVisible()
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
+  await expect(page).toHaveURL(/driverB=1/)
+})
+
+test('same pair list fetches only when expanded and isolates a failed race', async ({ page }) => {
+  const requests: string[] = []
+  await mock(page, { failRace: 'australia-2025', requests })
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  expect(requests.filter((item) => item.includes('belgium-2026') || item.includes('australia-2025'))).toEqual([])
+  await page.getByText('Same pair in other races', { exact: true }).click()
+  const list = page.getByRole('list', { name: 'Same pair in other races' })
+  await expect(list.getByRole('button', { name: /Belgian Grand Prix/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /Australian Grand Prix/ })).toContainText('Could not load this race')
+  await expect(list.getByRole('button', { name: /Belgian Grand Prix/ })).not.toContainText('Could not load')
+  await list.getByRole('button', { name: /Belgian Grand Prix/ }).click()
+  await expect(picker(page, 'Race')).toContainText('Belgian Grand Prix')
+  await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+const mockTime = (lap: number, number: number) =>
+  lap === 12 && number === 16 ? null : 84000 + number * 4 + Math.round(300 * Math.sin(lap + number))
+
+test('gap chart uses lap 1, ignores chart on the API, and stops after a missing time', async ({ page }) => {
+  const compareUrls: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/compare?')) compareUrls.push(request.url())
+  })
+  await mock(page)
+  await page.goto('/?from=5&to=10&chart=gap')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  let expected = 0
+  for (let lap = 1; lap <= 5; lap++) expected += mockTime(lap, 16)! - mockTime(lap, 81)!
+  const label = `${expected > 0 ? '+' : expected < 0 ? '-' : ''}${(Math.abs(expected) / 1000).toFixed(3)}s`
+  await expect(page.getByLabel('Gap chart cursor')).toBeVisible()
+  await page.getByLabel('Gap chart cursor').fill('5')
+  await expect(page.getByText(`Gap ${label}`)).toBeVisible()
+  expect(compareUrls.some((url) => url.includes('from=1') && url.includes('to=10') && !url.includes('chart='))).toBe(
+    true
+  )
+  expect(compareUrls.every((url) => !url.includes('chart='))).toBe(true)
+  await page.goto('/?chart=gap')
+  await expect(page.locator('[data-gap-lap="11"]')).toHaveCount(1)
+  await expect(page.locator('[data-gap-lap="12"]')).toHaveCount(0)
+  await expect(page.getByText('The gap stops at lap 12 because a lap time is missing.')).toBeVisible()
+  await page.getByRole('button', { name: 'Lap times', exact: true }).click()
+  await expect(page.getByLabel('Lap chart cursor')).toBeVisible()
+  await expect(page).not.toHaveURL(/chart=gap/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
 test('an unknown race is not reported as an API failure', async ({ page }) => {
