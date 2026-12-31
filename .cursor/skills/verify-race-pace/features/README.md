@@ -50,3 +50,4 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Australia VSC and Clean laps](./australia-vsc.md) covers illustrative VSC on laps 30–31 and Clean 48 of 57.
 - [Race selection and share](./race-selection-share.md) covers the race list, driver pickers, and restoring a shared URL.
 - [Saved example while the API wakes](./saved-example.md) covers the demo preview, API failure, and Retry.
+- [Gap chart](./gap-chart.md) covers the Lap times / Gap toggle, cumulative gap from lap 1, and `chart=gap` in the share URL.
