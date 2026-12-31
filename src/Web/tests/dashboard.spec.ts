@@ -1,6 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { Classification, Comparison, Race, Series } from '../src/data'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
+import {
+  expectGapKeptAcrossRaceSwitch,
+  expectStableRaceSwitch,
+  gapRaceSwitches,
+  installLayoutShiftProbe,
+  raceSwitches,
+  waitForRaceReady
+} from './layout-shift'
 import { choose, picker } from './picker'
 
 const races: Race[] = [
@@ -298,17 +306,26 @@ test('a failed full-race fetch still shows the comparison', async ({ page }) => 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('keeps the driver pair by code and Clean laps when the race changes', async ({ page }) => {
+test('keeps the driver pair, Clean laps and Gap when the race changes', async ({ page }) => {
   await mock(page)
   await choose(page, 'Driver A', 'VER · Max Verstappen · Red Bull')
   await choose(page, 'Driver B', 'NOR · Lando Norris · McLaren')
   await choose(page, 'Last lap', '10')
   await page.getByText('Clean laps', { exact: true }).click()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await choose(page, 'Race', 'Belgian Grand Prix 2026')
   await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
   await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
   await expect(page.getByRole('checkbox')).not.toBeChecked()
   await expect(page.getByText(/of 44 laps included/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(page).not.toHaveURL(/from=10/)
+  await expect(picker(page, 'First lap')).toContainText('1')
+  await expect(picker(page, 'Last lap')).toContainText('44')
+  await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
   await expect(page).toHaveURL(/driverA=3/)
   await expect(page).toHaveURL(/driverB=1/)
   await page.goBack()
@@ -317,6 +334,7 @@ test('keeps the driver pair by code and Clean laps when the race changes', async
   await page.goForward()
   await expect(picker(page, 'Race')).toContainText('Belgian Grand Prix')
   await expect(page).toHaveURL(/driverA=3/)
+  await expect(page).toHaveURL(/chart=gap/)
 })
 
 test('shows a message when a carried driver is absent and keeps numeric links', async ({ page }) => {
@@ -470,4 +488,42 @@ test('export image covers a partial range, an empty result and a render failure'
   await page.getByRole('button', { name: 'Export image' }).click()
   await expect(page.getByRole('alert')).toHaveText('Could not export the image.')
   await expectHeaderFits(page)
+})
+
+test('race change keeps the selector and page layout still', async ({ page }) => {
+  await installLayoutShiftProbe(page)
+  let releaseHold = () => {}
+  let hold = Promise.resolve()
+  await mock(page)
+  await waitForRaceReady(page)
+  await page.route('**/api/races/**', async (route) => {
+    if (!route.request().url().includes('/italy-2024/')) await hold
+    await route.fallback()
+  })
+  for (const step of raceSwitches) {
+    hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await expectStableRaceSwitch(page, step.option, hold, releaseHold)
+  }
+})
+
+test('race change keeps the Gap chart selected', async ({ page }) => {
+  await installLayoutShiftProbe(page)
+  let releaseHold = () => {}
+  let hold = Promise.resolve()
+  await mock(page)
+  await waitForRaceReady(page)
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await page.route('**/api/races/**', async (route) => {
+    if (!route.request().url().includes('/italy-2024/')) await hold
+    await route.fallback()
+  })
+  for (const step of gapRaceSwitches) {
+    hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await expectGapKeptAcrossRaceSwitch(page, step.option, hold, releaseHold)
+  }
 })

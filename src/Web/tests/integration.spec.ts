@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
+import {
+  expectGapKeptAcrossRaceSwitch,
+  expectStableRaceSwitch,
+  gapRaceSwitches,
+  installLayoutShiftProbe,
+  raceSwitches,
+  waitForRaceReady
+} from './layout-shift'
 import { choose, picker } from './picker'
 
 test('real API replaces the preview and restores a custom comparison', async ({ page }) => {
@@ -89,10 +97,22 @@ test('Italy stints select a range and keep full-race stats', async ({ page }) =>
   await expect(picker(page, 'Last lap')).toContainText('53')
   await expect(table.getByRole('row', { name: /Laps 1–24 LEC/ })).toContainText('1:24.4285')
   await expect(table.getByRole('row', { name: /Laps 17–34 PIA/ })).toContainText('−0.9 ms/lap')
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await table.getByRole('button', { name: 'Laps 17–34 PIA' }).click()
   await expect(page).toHaveURL(/from=17&to=34/)
+  await expect(page).toHaveURL(/chart=gap/)
   await choose(page, 'Driver A', 'BOT · Valtteri Bottas · Sauber')
   await expect(page.getByRole('region', { name: 'Stint analysis' }).getByText('Unknown')).toBeVisible()
+  await expect(page).toHaveURL(/chart=gap/)
+  await choose(page, 'Race', 'British Grand Prix 2024')
+  await expect(page.getByRole('button', { name: 'Gap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page).toHaveURL(/chart=gap/)
+  await expect(page).not.toHaveURL(/from=17/)
+  await expect(picker(page, 'First lap')).toContainText('1')
+  await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(errors).toEqual([])
 })
@@ -373,4 +393,44 @@ test('export image stays the same while the Gap chart is shown', async ({ page }
   await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-53.png')
   await expectHeaderFits(page)
   expect(errors).toEqual([])
+})
+
+test('race change keeps the selector and page layout still', async ({ page }) => {
+  await installLayoutShiftProbe(page)
+  let releaseHold = () => {}
+  let hold = Promise.resolve()
+  await page.route('**/api/races/**', async (route) => {
+    if (!route.request().url().includes('/italy-2024/')) await hold
+    await route.continue()
+  })
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await waitForRaceReady(page)
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  for (const step of raceSwitches) {
+    hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await expectStableRaceSwitch(page, step.option, hold, releaseHold)
+  }
+})
+
+test('race change keeps the Gap chart selected', async ({ page }) => {
+  await installLayoutShiftProbe(page)
+  let releaseHold = () => {}
+  let hold = Promise.resolve()
+  await page.route('**/api/races/**', async (route) => {
+    if (!route.request().url().includes('/italy-2024/')) await hold
+    await route.continue()
+  })
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await waitForRaceReady(page)
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  for (const step of gapRaceSwitches) {
+    hold = new Promise<void>((resolve) => {
+      releaseHold = resolve
+    })
+    await expectGapKeptAcrossRaceSwitch(page, step.option, hold, releaseHold)
+  }
 })

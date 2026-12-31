@@ -36,5 +36,5 @@ Preconditions:
 - Combobox accessible names include the current value (`Race, Italian Grand Prix 2024`). Match with `--name "Race"`, not the full string, unless using `--exact`.
 - Driver option labels are `CODE · Name · Team`. The other selected driver is disabled, not omitted.
 - Clipboard permission can fail in headless Chrome; the manual `Copy view URL` field is still a valid share path.
-- Changing race keeps the selected pair by driver code and keeps Clean laps; the lap range resets to the full race. Numbers can change between seasons (VER 1→3, NOR 4→1). A driver missing from the new race shows a visible message; the other side keeps its slot and only the missing side falls back.
+- Changing race keeps the selected pair by driver code and keeps Clean laps and the Lap times or Gap view; the lap range resets to the full race. Numbers can change between seasons (VER 1→3, NOR 4→1). A driver missing from the new race shows a visible message; the other side keeps its slot and only the missing side falls back.
 

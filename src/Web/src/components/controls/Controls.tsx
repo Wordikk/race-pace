@@ -4,7 +4,14 @@ import { Picker } from './Picker'
 
 type Dashboard = ReturnType<typeof useComparison>
 
-export const Controls = ({ races, race, drivers, selection, navigate }: Dashboard) => {
+export const Controls = ({
+  races,
+  race,
+  drivers,
+  selection,
+  navigate,
+  stale = false
+}: Dashboard & { stale?: boolean }) => {
   if (!races?.length) return null
   const picker = (side: 'driverA' | 'driverB', label: string) => {
     if (!drivers || !selection) return null
@@ -35,7 +42,9 @@ export const Controls = ({ races, race, drivers, selection, navigate }: Dashboar
     )
   }
   return (
-    <div className="grid items-center gap-2 md:grid-cols-[1.15fr_1fr_auto_1fr] md:gap-3">
+    <div
+      className={`grid items-center gap-2 md:grid-cols-[1.15fr_1fr_auto_1fr] md:gap-3 ${stale ? '[&>*:not(:first-child)]:pointer-events-none [&>*:not(:first-child)]:opacity-60' : ''}`}
+    >
       <Picker
         label="Race"
         value={race?.id ?? ''}
