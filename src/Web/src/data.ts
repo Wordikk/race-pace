@@ -272,6 +272,7 @@ export const useComparison = () => {
     Boolean(
       samePair(value) &&
         value &&
+        selection &&
         race &&
         value.from === 1 &&
         value.to === race.totalLaps &&
