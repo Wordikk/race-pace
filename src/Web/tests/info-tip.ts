@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 const notes = [
   {
@@ -15,8 +15,8 @@ const notes = [
   }
 ] as const
 
-const tipBoxOnScreen = async (page: Page, selector: string) => {
-  const box = await page.locator(selector).boundingBox()
+const tipBoxOnScreen = async (page: Page, tip: Locator) => {
+  const box = await tip.boundingBox()
   const viewport = page.viewportSize()
   expect(box).toBeTruthy()
   expect(viewport).toBeTruthy()
@@ -47,7 +47,7 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
   await expect(method).toBeVisible()
   await expect(method).toContainText('Laps timed for both drivers count toward the medians and the delta.')
   await expect(lapTip).toHaveAttribute('aria-expanded', 'true')
-  await tipBoxOnScreen(page, '#method')
+  await tipBoxOnScreen(page, method)
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(heightBefore)
 
   if (isMobile) {
@@ -93,14 +93,7 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
   else await stintTip.hover()
   const stintNote = page.getByRole('tooltip', { name: /The table shows each stint's compound/ })
   await expect(stintNote).toBeVisible()
-  const stintBox = await stintNote.boundingBox()
-  const viewport = page.viewportSize()
-  expect(stintBox).toBeTruthy()
-  expect(viewport).toBeTruthy()
-  expect(stintBox!.x).toBeGreaterThanOrEqual(0)
-  expect(stintBox!.y).toBeGreaterThanOrEqual(0)
-  expect(stintBox!.x + stintBox!.width).toBeLessThanOrEqual(viewport!.width + 1)
-  expect(stintBox!.y + stintBox!.height).toBeLessThanOrEqual(viewport!.height + 1)
+  await tipBoxOnScreen(page, stintNote)
   await page.keyboard.press('Escape')
 
   if (!isMobile) {
