@@ -34,4 +34,4 @@ Preconditions:
 - Finish labels call `toUpperCase` on `finishStatus`. An API without that field crashes the page; doctor must catch the mismatch first.
 - On a 360 px viewport the driver name is visually hidden; assert the code `MAG` and the `DSQ` badge, and use the accessible button name for the full name.
 - MAG sits mid-table. Scroll the classification region; a top-of-page screenshot is not DSQ proof.
-- Synthetic order is not the official race result. The card says `Simulated order, not the race result.`
+- Synthetic order is not the official race result. That note sits behind the `About classification` button. Open the tooltip to read `Simulated order, not the race result.`
