@@ -70,11 +70,11 @@ Open [the dashboard](http://localhost:5173), [OpenAPI](http://localhost:5050/ope
 
 ### Median and Clean laps
 
-Both medians use the same lap numbers within the inclusive range. A missing time excludes that lap for both drivers. Finish status does not change that sample. Clean laps also excludes lap 1, both drivers’ pit entry and following laps, and safety-car and virtual-safety-car laps. With Clean laps on, a set-aside SC or VSC lap stays on the chart as an empty marker and a labelled band. With Clean laps off, that lap stays marked and still counts in the median. Classification is unchanged and still includes those lap times. Neutralization follows the race-control lap number, not each driver’s lap start. It does not adjust for traffic or weather. Delta is median A minus median B in milliseconds, not race position or cumulative gap. An empty sample has no delta. The same-pair list uses that delta for the full race and the current Clean laps setting. Lane time already includes stationary time.
+Both medians use the same lap numbers within the inclusive range. A missing time excludes that lap for both drivers. Finish status does not change that sample. Clean laps also excludes lap 1, both drivers’ pit entry and exit laps, and safety-car (SC) and virtual-safety-car (VSC) laps. With Clean laps on, an excluded SC or VSC lap stays on the chart as an empty marker and a labelled band. With Clean laps off, that lap stays marked and still counts in the median. Classification is unchanged and still includes those lap times. Neutralization follows the race-control lap number, not each driver’s lap start. It does not adjust for traffic or weather. Delta is median A minus median B in milliseconds, not race position or cumulative gap. An empty sample has no delta. The same-pair list uses that delta for the full race and the current Clean laps setting. Lane time already includes stationary time.
 
 ### Lap times
 
-The Lap times chart draws every lap that has a time and passes the current Clean laps filter. After a non-finisher's last timed lap, the other driver stays plotted, dimmed, and not counted. Laps timed for only one driver stay visible, drawn fainter, and do not count toward the median or delta. A driver marked DNF, DNS or DSQ is marked on the last lap that still has a time.
+The Lap times chart draws every lap that has a time and passes the current Clean laps filter. The Lap times chart shows laps timed for only one driver with a fainter line and does not count them toward the median or delta. A driver marked DNF, DNS or DSQ is marked on the last lap that still has a time.
 
 ### Gap
 
