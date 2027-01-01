@@ -11,6 +11,7 @@ import {
   resetLayoutShift,
   waitForRaceReady
 } from './layout-shift'
+import { expectSectionNotesInTips } from './info-tip'
 import { choose, picker } from './picker'
 
 const races: Race[] = [
@@ -214,7 +215,10 @@ test('saved comparison works while API wakes and is removed on selection change'
   await mock(page, { hold })
   await expect(page.getByText(/Saved example/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('Oscar Piastri')
+  await expect(page.getByText('Simulated order, not the race result.')).toBeHidden()
+  await page.getByRole('button', { name: 'About classification' }).click()
   await expect(page.getByText('Simulated order, not the race result.')).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('DNF')
   await expect(page.getByText('Synthetic data')).toBeVisible()
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
@@ -833,3 +837,10 @@ test('a Gap prefix error drops the held chart and shows the API error', async ({
   await expect(page.locator('[data-chart="gap"]')).toHaveCount(0)
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
 })
+
+test('section notes stay in info tips until hover, tap or keyboard', async ({ page, isMobile }) => {
+  await mock(page)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await expectSectionNotesInTips(page, isMobile)
+})
+

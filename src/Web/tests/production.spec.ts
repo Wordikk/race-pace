@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { choose, picker } from './picker'
+import { expectReadmeCaptionPair } from './readme-shot'
 
 const origin = process.env.PRODUCTION_ORIGIN || 'https://race.mateuszkropidlowski.dev'
 
@@ -75,14 +76,48 @@ test('keeps the pair by code, reports a missing driver, and lists other races on
 
 test('screenshots for the README', async ({ page }) => {
   const settled = page.getByText(/Saved example|API unavailable|Connecting to API/)
+  const italyLecPia = `${origin}/?race=italy-2024&driverA=16&driverB=81`
+  const settleItaly = async () => {
+    await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+    await expect(settled).toHaveCount(0)
+    await expectReadmeCaptionPair(page)
+  }
+
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto(`${origin}/?race=italy-2024&driverA=16&driverB=81`)
-  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
-  await expect(settled).toHaveCount(0)
+  await page.goto(italyLecPia)
+  await settleItaly()
+  await expect(page.getByRole('heading', { name: 'Lap times' })).toBeVisible()
   await page.screenshot({ path: '../../docs/screenshots/desktop.png', fullPage: true })
+
   await page.setViewportSize({ width: 360, height: 800 })
-  await page.goto(`${origin}/?race=italy-2024&driverA=4&driverB=81`)
-  await expect(page.getByText(/laps included/)).toBeVisible()
-  await expect(settled).toHaveCount(0)
+  await page.goto(italyLecPia)
+  await settleItaly()
+  await expect(page.getByRole('heading', { name: 'Lap times' })).toBeVisible()
   await page.screenshot({ path: '../../docs/screenshots/mobile.png', fullPage: true })
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(`${italyLecPia}&chart=gap`)
+  await settleItaly()
+  await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
+  await page.screenshot({ path: '../../docs/screenshots/desktop-gap.png', fullPage: true })
+
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto(`${italyLecPia}&chart=gap`)
+  await settleItaly()
+  await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
+  await page.screenshot({ path: '../../docs/screenshots/mobile-gap.png', fullPage: true })
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(italyLecPia)
+  await settleItaly()
+  await page.getByRole('heading', { name: 'Tyre strategy' }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
+  await page.screenshot({ path: '../../docs/screenshots/desktop-stints.png', fullPage: false })
+
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto(italyLecPia)
+  await settleItaly()
+  await page.getByRole('region', { name: 'Stint analysis' }).scrollIntoViewIfNeeded()
+  await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
+  await page.screenshot({ path: '../../docs/screenshots/mobile-stints.png', fullPage: false })
 })

@@ -1,5 +1,6 @@
 import { time, type Comparison, type Series } from '../../data'
 import { ClickableRow } from '../layout/ClickableRow'
+import { InfoTip } from '../tooltip/InfoTip'
 import { Compound } from '../tyres/Compound'
 import {
   formatLapTimeChange,
@@ -8,6 +9,7 @@ import {
   medianMs,
   stintIncludedLaps
 } from './stints'
+import { stintMethod } from './method'
 
 const StintRows = ({
   driver,
@@ -104,13 +106,10 @@ export const StintTable = ({
   }
   return (
     <section className="mt-5" aria-label="Stint analysis">
-      <h2 className="heading">Stint analysis</h2>
-      <p className="mt-2 text-xs leading-5 text-muted">
-        Each stint lists the compound, lap range, median of included laps and the linear lap-time change in
-        milliseconds per lap when at least three included laps remain. Those figures use the full race with the
-        current Clean laps setting, so they stay the same when the From–To range is cut. Choose a stint to set
-        that range. Choose the selected stint again to restore the full race.
-      </p>
+      <div className="flex items-center gap-2">
+        <h2 className="heading">Stint analysis</h2>
+        <InfoTip label="About stint analysis">{stintMethod}</InfoTip>
+      </div>
       {failed && (
         <p role="status" className="mt-2 text-xs text-muted">
           Stint stats unavailable.

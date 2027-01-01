@@ -34,24 +34,37 @@ export const Strategy = ({
     drivers.flatMap((driver) => visible(driver).map((stint) => stint.compound || 'Unknown'))
   )
   const header = useRef<HTMLDivElement>(null)
+  const legend = useRef<HTMLDivElement>(null)
   const pitList = useRef<HTMLDivElement>(null)
   const [headerMin, setHeaderMin] = useState(0)
+  const [legendMin, setLegendMin] = useState(0)
   const [pitsMin, setPitsMin] = useState(0)
+  const [pitCardMin, setPitCardMin] = useState(0)
   useLayoutEffect(() => {
     const headerHeight = header.current?.getBoundingClientRect().height ?? 0
+    const legendHeight = legend.current?.getBoundingClientRect().height ?? 0
     const pitsHeight = pitList.current?.getBoundingClientRect().height ?? 0
+    const cardHeights = [...(pitList.current?.children ?? [])].map(
+      (card) => (card as HTMLElement).getBoundingClientRect().height
+    )
     setHeaderMin((current) => Math.max(current, headerHeight))
+    setLegendMin((current) => Math.max(current, legendHeight))
     setPitsMin((current) => Math.max(current, pitsHeight))
+    setPitCardMin((current) => Math.max(current, 0, ...cardHeights))
   }, [compounds.size, from, to])
   return (
     <section className="mt-5 border-t border-edge pt-5">
       <div
         ref={header}
-        className="flex flex-wrap items-center justify-between gap-3"
+        className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
         style={headerMin ? { minHeight: headerMin } : undefined}
       >
         <h2 className="heading">Tyre strategy</h2>
-        <div className="flex flex-wrap gap-4 text-xs text-muted">
+        <div
+          ref={legend}
+          className="flex flex-wrap gap-4 text-xs text-muted"
+          style={legendMin ? { minHeight: legendMin } : undefined}
+        >
           {[...compounds].map((name) => (
             <Compound key={name} name={name} label={name.toLowerCase()} className="text-xs capitalize" />
           ))}
@@ -90,7 +103,11 @@ export const Strategy = ({
         {drivers.map((driver) => {
           const pits = driver.pits.filter((pit) => pit.lap >= from && pit.lap <= to)
           return (
-            <div key={driver.number} className="rounded-lg bg-ink/60 p-3">
+            <div
+              key={driver.number}
+              className="rounded-lg bg-ink/60 p-3"
+              style={pitCardMin ? { minHeight: pitCardMin } : undefined}
+            >
               <h3 className="mb-1 font-semibold">{driver.code} · Pit stops</h3>
               {!pits.length && <p className="py-2 text-muted">No stops in range</p>}
               {pits.map((pit) => (

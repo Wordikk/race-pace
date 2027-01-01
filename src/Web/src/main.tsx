@@ -7,6 +7,7 @@ import { LoaderCircle, RotateCcw } from 'lucide-react'
 import { defaultDrivers, driverCode, initialRace, missingPairMessage, sourceLabel, useComparison } from './data'
 import { Analysis } from './components/analysis/Analysis'
 import { Filters } from './components/analysis/Filters'
+import { chartMethod } from './components/analysis/method'
 import { ClassificationCard } from './components/classification/Classification'
 import { Controls } from './components/controls/Controls'
 import { HeldView, useHeldDashboard } from './components/layout/HeldView'
@@ -15,6 +16,7 @@ import { StableSlot } from './components/layout/StableSlot'
 import { SamePair } from './components/same-pair/SamePair'
 import { HeaderActions } from './components/layout/HeaderActions'
 import { Summary } from './components/summary/Summary'
+import { InfoTip } from './components/tooltip/InfoTip'
 
 const App = () => {
   const dashboard = useHeldDashboard(useComparison())
@@ -156,7 +158,15 @@ const App = () => {
           {race && selection && (
             <section className="panel p-4 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="heading">{selection.chart === 'gap' ? 'Gap' : 'Lap times'}</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="heading">{selection.chart === 'gap' ? 'Gap' : 'Lap times'}</h2>
+                  <InfoTip
+                    id="method"
+                    label={selection.chart === 'gap' ? 'About the gap chart' : 'About lap times'}
+                  >
+                    {chartMethod(selection.chart)}
+                  </InfoTip>
+                </div>
                 <Filters value={{ ...selection, race }} navigate={dashboard.navigate} />
               </div>
               <StableSlot reserve={reserve}>
