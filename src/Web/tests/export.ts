@@ -66,7 +66,7 @@ export const expectPngDownload = async (
   expect(png.height).toBeGreaterThanOrEqual(EXPORT_MIN_HEIGHT)
   expect(png.height).toBeLessThan(EXPORT_MAX_HEIGHT)
   const visible = await page.evaluate(
-    async ({ base64, emptyLimit, pad, bottomMin }) => {
+    async ({ base64, pad }) => {
       const image = new Image()
       image.src = `data:image/png;base64,${base64}`
       await image.decode()
@@ -131,18 +131,14 @@ export const expectPngDownload = async (
         width: image.width,
         height: image.height,
         maxEmpty,
-        emptyLimit,
         lastTextY,
         frameY,
-        bottomMargin: frameY - lastTextY,
-        bottomMin
+        bottomMargin: frameY - lastTextY
       }
     },
     {
       base64: png.bytes.toString('base64'),
-      emptyLimit: EMPTY_BAND_LIMIT,
-      pad: EXPORT_PAD,
-      bottomMin: BOTTOM_MARGIN_MIN
+      pad: EXPORT_PAD
     }
   )
   expect(visible.width).toBe(EXPORT_WIDTH)
