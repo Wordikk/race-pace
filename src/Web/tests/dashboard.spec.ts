@@ -232,8 +232,9 @@ test('saved comparison works while API wakes and is removed on selection change'
   const card = page.getByRole('region', { name: 'Race classification' })
   const place = async () => {
     const box = await card.boundingBox()
+    expect(box).toBeTruthy()
     const scroll = await page.evaluate(() => window.scrollY)
-    return Math.round((box?.y ?? -scroll) + scroll)
+    return Math.round(box!.y + scroll)
   }
   const norris = page.getByRole('button', { name: 'Set as Driver B: Lando Norris' })
   await norris.scrollIntoViewIfNeeded()
