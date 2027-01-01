@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Info } from 'lucide-react'
 
 const PAD = 8
+let dismissOpenTip: (() => void) | null = null
 
 export const InfoTip = ({
   id,
@@ -21,10 +22,24 @@ export const InfoTip = ({
   const button = useRef<HTMLButtonElement>(null)
   const tip = useRef<HTMLDivElement>(null)
 
-  const close = () => {
-    pinned.current = false
-    setOpen(false)
+  const closeRef = useRef<(() => void) | undefined>(undefined)
+  const showRef = useRef<(() => void) | undefined>(undefined)
+  if (!closeRef.current) {
+    closeRef.current = () => {
+      pinned.current = false
+      setOpen(false)
+      if (dismissOpenTip === closeRef.current) dismissOpenTip = null
+    }
   }
+  if (!showRef.current) {
+    showRef.current = () => {
+      if (dismissOpenTip && dismissOpenTip !== closeRef.current) dismissOpenTip()
+      dismissOpenTip = closeRef.current ?? null
+      setOpen(true)
+    }
+  }
+  const close = closeRef.current
+  const show = showRef.current
 
   useEffect(() => {
     if (!open) return
@@ -84,10 +99,10 @@ export const InfoTip = ({
       ref={root}
       className="relative inline-flex align-middle"
       onPointerEnter={(event) => {
-        if (event.pointerType === 'mouse') setOpen(true)
+        if (event.pointerType === 'mouse') show()
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType === 'mouse' && !pinned.current) setOpen(false)
+        if (event.pointerType === 'mouse' && !pinned.current) close()
       }}
     >
       <button
@@ -102,17 +117,17 @@ export const InfoTip = ({
             skipFocusOpen.current = false
             return
           }
-          setOpen(true)
+          show()
         }}
         onBlur={(event) => {
           skipFocusOpen.current = false
-          if (!root.current?.contains(event.relatedTarget as Node) && !pinned.current) setOpen(false)
+          if (!root.current?.contains(event.relatedTarget as Node) && !pinned.current) close()
         }}
         onClick={() => {
           if (pinned.current && open) close()
           else {
             pinned.current = true
-            setOpen(true)
+            show()
           }
         }}
       >

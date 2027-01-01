@@ -103,6 +103,17 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
   expect(stintBox!.y + stintBox!.height).toBeLessThanOrEqual(viewport!.height + 1)
   await page.keyboard.press('Escape')
 
+  if (!isMobile) {
+    const classTip = page.getByRole('button', { name: 'About classification' })
+    await classTip.scrollIntoViewIfNeeded()
+    await classTip.click()
+    await expect(page.getByRole('tooltip', { name: /Click a driver to set Driver B/ })).toBeVisible()
+    await page.getByRole('button', { name: 'About lap times' }).hover()
+    await expect(page.locator('#method')).toBeVisible()
+    await expect(page.getByText('Click a driver to set Driver B. Ordered by laps completed, then')).toBeHidden()
+    await page.keyboard.press('Escape')
+  }
+
   await page.getByRole('button', { name: 'Gap', exact: true }).click()
   await expect(page.getByRole('button', { name: 'About the gap chart' })).toBeVisible()
   await expect(page.getByText('Gap is the running sum of Driver A minus Driver B lap times')).toBeHidden()
