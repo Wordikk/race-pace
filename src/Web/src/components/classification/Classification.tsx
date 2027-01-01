@@ -54,8 +54,9 @@ export const ClassificationCard = ({
               Classification
             </h2>
             <InfoTip label="About classification">
-              Click a driver to set Driver {side === 'driverA' ? 'A' : 'B'}. Ordered by laps completed, then
-              total time. DNF, DNS and DSQ are labeled; a shorter run is not itself a finish status.
+              Click a driver to set Driver {side === 'driverA' ? 'A' : 'B'}. The table is ordered by laps
+              completed, then by total time. Drivers marked DNF, DNS or DSQ show that status. Completing fewer
+              laps than the leader does not by itself mark a driver as DNF.
               {value.race.source === 'synthetic' && ' Simulated order, not the race result.'}
             </InfoTip>
           </div>

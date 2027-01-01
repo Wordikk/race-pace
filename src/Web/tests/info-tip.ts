@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test'
 const notes = [
   {
     button: 'About classification',
-    text: 'Click a driver to set Driver B. Ordered by laps completed, then'
+    text: 'Click a driver to set Driver B. The table is ordered by laps completed, then'
   },
   {
     button: 'About lap times',
@@ -85,7 +85,7 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
   await expect(page.getByRole('tooltip', { name: /Click a driver to set Driver B/ })).toBeVisible()
   await expect(page.getByText('Simulated order, not the race result.')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByText('Click a driver to set Driver B. Ordered by laps completed, then')).toBeHidden()
+  await expect(page.getByText('Click a driver to set Driver B. The table is ordered by laps completed, then')).toBeHidden()
 
   const stintTip = page.getByRole('button', { name: 'About stint analysis' })
   await stintTip.scrollIntoViewIfNeeded()
@@ -110,7 +110,7 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
     await expect(page.getByRole('tooltip', { name: /Click a driver to set Driver B/ })).toBeVisible()
     await page.getByRole('button', { name: 'About lap times' }).hover()
     await expect(page.locator('#method')).toBeVisible()
-    await expect(page.getByText('Click a driver to set Driver B. Ordered by laps completed, then')).toBeHidden()
+    await expect(page.getByText('Click a driver to set Driver B. The table is ordered by laps completed, then')).toBeHidden()
     await page.keyboard.press('Escape')
   }
 
