@@ -26,13 +26,17 @@ export const installLayoutShiftProbe = async (page: Page) => {
 export const resetLayoutShift = (page: Page) =>
   page.evaluate(() => {
     const state = (window as ShiftWindow).__layoutShift
-    if (!state) return
+    if (!state) throw new Error('layout shift probe is not installed')
     state.raw = 0
     state.standard = 0
   })
 
 export const readLayoutShift = (page: Page) =>
-  page.evaluate(() => (window as ShiftWindow).__layoutShift ?? { raw: 0, standard: 0 })
+  page.evaluate(() => {
+    const state = (window as ShiftWindow).__layoutShift
+    if (!state) throw new Error('layout shift probe is not installed')
+    return state
+  })
 
 const raceBox = async (page: Page) => {
   const box = await picker(page, 'Race').boundingBox()
