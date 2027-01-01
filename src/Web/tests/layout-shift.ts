@@ -38,6 +38,14 @@ export const readLayoutShift = (page: Page) =>
     return state
   })
 
+export const createHold = () => {
+  let release = () => {}
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { hold, release }
+}
+
 export const expectNoHorizontalOverflow = async (page: Page, widths?: number[]) => {
   if (!widths) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

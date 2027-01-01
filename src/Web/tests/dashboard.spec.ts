@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import type { Classification, Comparison, Race, Series } from '../src/data'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import {
+  createHold,
   expectGapKeptAcrossRaceSwitch,
   expectHeldReturnToDefaultItaly,
   expectStableRaceSwitch,
@@ -216,10 +217,7 @@ const expectHeldGap = async (page: Page) => {
 }
 
 test('saved comparison works while API wakes and is removed on selection change', async ({ page }) => {
-  let release!: () => void
-  const hold = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const { hold, release } = createHold()
   await mock(page, { hold })
   await expect(page.getByText(/Saved example/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('Oscar Piastri')
@@ -662,10 +660,7 @@ test('an unknown race is not reported as an API failure', async ({ page }) => {
 })
 
 test('export image works for the saved example and disables while a selection loads', async ({ page }) => {
-  let release!: () => void
-  const hold = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const { hold, release } = createHold()
   await mock(page, { hold })
   await expect(page.getByText(/Saved example/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
@@ -711,39 +706,33 @@ test('export image covers a partial range, an empty result and a render failure'
 
 test('race change keeps the selector and page layout still', async ({ page }) => {
   await installLayoutShiftProbe(page)
-  let releaseHold = () => {}
-  let hold = Promise.resolve()
+  let pending = createHold()
   await mock(page)
   await waitForRaceReady(page)
   await page.route('**/api/races/**', async (route) => {
-    if (!route.request().url().includes('/italy-2024/')) await hold
+    if (!route.request().url().includes('/italy-2024/')) await pending.hold
     await route.fallback()
   })
   for (const step of raceSwitches) {
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
-    await expectStableRaceSwitch(page, step.option, hold, releaseHold)
+    pending = createHold()
+    await expectStableRaceSwitch(page, step.option, pending.hold, pending.release)
   }
 })
 
 test('race change keeps the Gap chart selected', async ({ page }) => {
   await installLayoutShiftProbe(page)
-  let releaseHold = () => {}
-  let hold = Promise.resolve()
+  let pending = createHold()
   await mock(page)
   await waitForRaceReady(page)
   await page.getByRole('button', { name: 'Gap', exact: true }).click()
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await page.route('**/api/races/**', async (route) => {
-    if (!route.request().url().includes('/italy-2024/')) await hold
+    if (!route.request().url().includes('/italy-2024/')) await pending.hold
     await route.fallback()
   })
   for (const step of raceSwitches) {
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
-    await expectGapKeptAcrossRaceSwitch(page, step.option, hold, releaseHold)
+    pending = createHold()
+    await expectGapKeptAcrossRaceSwitch(page, step.option, pending.hold, pending.release)
   }
 })
 
@@ -765,8 +754,7 @@ for (const path of returnToItalyCases) {
     page
   }) => {
     await installLayoutShiftProbe(page)
-    let releaseHold = () => {}
-    let hold = Promise.resolve()
+    let pending = createHold()
     await mock(page, { path: '/?race=italy-2024&driverA=16&driverB=81' })
     await waitForRaceReady(page)
     await expect(page.getByRole('checkbox')).toBeChecked()
@@ -776,17 +764,15 @@ for (const path of returnToItalyCases) {
     await expect(page.getByText(/Saved example/)).toHaveCount(0)
     const heldLaps = (await page.getByText(/laps included/).first().innerText()).trim()
     await page.route('**/api/races/**', async (route) => {
-      if (route.request().url().includes('/italy-2024/')) await hold
+      if (route.request().url().includes('/italy-2024/')) await pending.hold
       await route.fallback()
     })
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
+    pending = createHold()
     await expectHeldReturnToDefaultItaly(
       page,
       () => path.go(page),
-      hold,
-      releaseHold,
+      pending.hold,
+      pending.release,
       heldLaps,
       '49 of 53 laps included'
     )
@@ -841,21 +827,19 @@ test('a delayed driver change marks the previous pair busy and dimmed', async ({
 })
 
 test('a delayed range cut keeps the chart cursor inside the selected range', async ({ page }) => {
-  let releaseHold = () => {}
+  let pending = createHold()
   const state: { hold?: Promise<void> } = {}
   await mock(page, state)
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
   await expect(page.locator('span.w-14.text-center')).toHaveText('Lap 2')
-  state.hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  state.hold = pending.hold
   await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
   await expect(page).toHaveURL(/from=21&to=53/)
   await expect(picker(page, 'First lap')).toContainText('21')
   await expect(picker(page, 'Last lap')).toContainText('53')
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
   await expect(page.locator('span.w-14.text-center')).not.toHaveText('Lap 2')
-  releaseHold()
+  pending.release()
   state.hold = undefined
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
@@ -864,21 +848,20 @@ test('a delayed range cut keeps the chart cursor inside the selected range', asy
   await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
   await expect(picker(page, 'First lap')).toContainText('1')
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap [1-9]/)
-  state.hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  pending = createHold()
+  state.hold = pending.hold
   await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
   await expect(page).toHaveURL(/from=21&to=53/)
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
   await expect(page.locator('span.w-14.text-center')).not.toHaveText('Lap 2')
-  releaseHold()
+  pending.release()
   state.hold = undefined
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
 })
 
 test('a delayed cut from one range to another keeps the Gap axis on the new range', async ({ page }) => {
-  let releaseHold = () => {}
+  const pending = createHold()
   const state: { delay?: number; hold?: Promise<void> } = {}
   await mock(page, state)
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
@@ -893,9 +876,7 @@ test('a delayed cut from one range to another keeps the Gap axis on the new rang
   await expect(gapTicks(page).filter({ hasText: /^34$/ })).toBeVisible()
   const heldCursor = await page.locator('span.w-14.text-center').innerText()
   state.delay = 1000
-  state.hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  state.hold = pending.hold
   await page.evaluate(() => {
     history.pushState(
       null,
@@ -912,7 +893,7 @@ test('a delayed cut from one range to another keeps the Gap axis on the new rang
   await expect(gapTicks(page).filter({ hasText: /^53$/ })).toBeVisible()
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[5-9]|[3-4][0-9]|5[0-3])/)
   await expect(page.locator('span.w-14.text-center')).not.toHaveText(heldCursor)
-  releaseHold()
+  pending.release()
   state.hold = undefined
   state.delay = 0
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)

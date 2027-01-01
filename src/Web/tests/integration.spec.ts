@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import {
+  createHold,
   expectGapKeptAcrossRaceSwitch,
   expectHeldReturnToDefaultItaly,
   expectStableRaceSwitch,
@@ -550,29 +551,25 @@ test('export image stays the same while the Gap chart is shown', async ({ page }
 
 test('race change keeps the selector and page layout still', async ({ page }) => {
   await installLayoutShiftProbe(page)
-  let releaseHold = () => {}
-  let hold = Promise.resolve()
+  let pending = createHold()
   await page.route('**/api/races/**', async (route) => {
-    if (!route.request().url().includes('/italy-2024/')) await hold
+    if (!route.request().url().includes('/italy-2024/')) await pending.hold
     await route.continue()
   })
   await page.goto('/?race=italy-2024&driverA=16&driverB=81')
   await waitForRaceReady(page)
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
   for (const step of raceSwitches) {
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
-    await expectStableRaceSwitch(page, step.option, hold, releaseHold)
+    pending = createHold()
+    await expectStableRaceSwitch(page, step.option, pending.hold, pending.release)
   }
 })
 
 test('race change keeps the Gap chart selected', async ({ page }) => {
   await installLayoutShiftProbe(page)
-  let releaseHold = () => {}
-  let hold = Promise.resolve()
+  let pending = createHold()
   await page.route('**/api/races/**', async (route) => {
-    if (!route.request().url().includes('/italy-2024/')) await hold
+    if (!route.request().url().includes('/italy-2024/')) await pending.hold
     await route.continue()
   })
   await page.goto('/?race=italy-2024&driverA=16&driverB=81')
@@ -581,10 +578,8 @@ test('race change keeps the Gap chart selected', async ({ page }) => {
   await page.getByRole('button', { name: 'Gap', exact: true }).click()
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   for (const step of raceSwitches) {
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
-    await expectGapKeptAcrossRaceSwitch(page, step.option, hold, releaseHold)
+    pending = createHold()
+    await expectGapKeptAcrossRaceSwitch(page, step.option, pending.hold, pending.release)
   }
 })
 
@@ -606,8 +601,7 @@ for (const path of returnToItalyCases) {
     page
   }) => {
     await installLayoutShiftProbe(page)
-    let releaseHold = () => {}
-    let hold = Promise.resolve()
+    let pending = createHold()
     await page.goto('/?race=italy-2024&driverA=16&driverB=81')
     await waitForRaceReady(page)
     await expect(page.getByText('46 of 53 laps included')).toBeVisible()
@@ -618,17 +612,15 @@ for (const path of returnToItalyCases) {
     await expect(page.getByText(/Saved example/)).toHaveCount(0)
     const heldLaps = (await page.getByText(/laps included/).first().innerText()).trim()
     await page.route('**/api/races/**', async (route) => {
-      if (route.request().url().includes('/italy-2024/')) await hold
+      if (route.request().url().includes('/italy-2024/')) await pending.hold
       await route.continue()
     })
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
+    pending = createHold()
     await expectHeldReturnToDefaultItaly(
       page,
       () => path.go(page),
-      hold,
-      releaseHold,
+      pending.hold,
+      pending.release,
       heldLaps,
       '46 of 53 laps included'
     )
