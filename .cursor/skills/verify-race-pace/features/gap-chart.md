@@ -24,7 +24,7 @@ Preconditions:
 - Doctor reported Italy 46 of 53 and −2.5 ms.
 - Italy default already settled, or open the gap URL directly.
 
-- **Open Gap.** Run `control-race-pace browser goto --url "$WEB/?race=italy-2024&driverA=16&driverB=81&chart=gap"`. Wait until `46 of 53 laps included` is visible and `Saved example` / `Connecting to API…` / `API unavailable` are gone. The heading is `Gap` and the method text starts with `Gap is the running sum`.
+- **Open Gap.** Run `control-race-pace browser goto --url "$WEB/?race=italy-2024&driverA=16&driverB=81&chart=gap"`. Wait until `46 of 53 laps included` is visible and `Saved example` / `Connecting to API…` / `API unavailable` are gone. The heading is `Gap`. The method note is behind `About the gap chart` and is not visible until that button opens.
 - **Swap.** Run `control-race-pace browser click --role button --name "Swap drivers"`. The signed gap at the cursor changes sign.
 - **Share.** Run `control-race-pace browser click --role button --name "Share view"`. The copied URL contains `chart=gap`. Opening that URL restores the Gap heading.
 - **Mapped drive.** Run `control-race-pace drive gap-chart`. Desktop and mobile screenshots wait for API data and show the Gap chart for Italy LEC–PIA. If `Connecting to API…` never clears, the drive fails and does not screenshot.

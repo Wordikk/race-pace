@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Flag, Timer } from 'lucide-react'
 import { seconds, time, type Classification, type ClassifiedDriver } from '../../data'
+import { InfoTip } from '../tooltip/InfoTip'
 import { Tooltip } from '../tooltip/Tooltip'
 import { FinishStatus } from './FinishStatus'
 
@@ -47,15 +48,17 @@ export const ClassificationCard = ({
     <section aria-label="Race classification" className="panel p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="heading flex items-center gap-2">
-            <Flag size={18} className="text-lime" />
-            Classification
-          </h2>
-          <p className="mt-2 max-w-xl text-xs leading-5 text-muted">
-            Click a driver to set Driver {side === 'driverA' ? 'A' : 'B'}. Ordered by laps completed, then
-            total time. DNF, DNS and DSQ are labeled; a shorter run is not itself a finish status.
-            {value.race.source === 'synthetic' && ' Simulated order, not the race result.'}
-          </p>
+          <div className="flex items-center gap-2">
+            <h2 className="heading flex items-center gap-2">
+              <Flag size={18} className="text-lime" />
+              Classification
+            </h2>
+            <InfoTip label="About classification">
+              Click a driver to set Driver {side === 'driverA' ? 'A' : 'B'}. Ordered by laps completed, then
+              total time. DNF, DNS and DSQ are labeled; a shorter run is not itself a finish status.
+              {value.race.source === 'synthetic' && ' Simulated order, not the race result.'}
+            </InfoTip>
+          </div>
         </div>
         <p className="flex items-center gap-2.5 font-display text-3xl leading-none font-semibold">
           <Tooltip label="Fastest">
