@@ -11,7 +11,7 @@ const notes = [
   },
   {
     button: 'About stint analysis',
-    text: 'Each stint lists the compound, lap range, median of included laps'
+    text: "The table shows each stint's compound, lap range and median of included laps"
   }
 ] as const
 
@@ -91,7 +91,7 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
   await stintTip.scrollIntoViewIfNeeded()
   if (isMobile) await stintTip.tap()
   else await stintTip.hover()
-  const stintNote = page.getByRole('tooltip', { name: /Each stint lists the compound/ })
+  const stintNote = page.getByRole('tooltip', { name: /The table shows each stint's compound/ })
   await expect(stintNote).toBeVisible()
   const stintBox = await stintNote.boundingBox()
   const viewport = page.viewportSize()

@@ -9,4 +9,4 @@ export const gapMethod =
 export const chartMethod = (chart: Chart) => (chart === 'gap' ? gapMethod : lapTimesMethod)
 
 export const stintMethod =
-  'Each stint lists the compound, lap range, median of included laps and the linear lap-time change in milliseconds per lap when at least three included laps remain. Those figures use the full race with the current Clean laps setting, so they stay the same when the From–To range is cut. Choose a stint to set that range. Choose the selected stint again to restore the full race.'
+  "The table shows each stint's compound, lap range and median of included laps. If a stint has at least three included laps, the table also shows its linear lap-time change in milliseconds per lap. These values cover the full race with the current Clean laps setting and stay the same when you change From or To. Choose a stint to select its laps. Choose the selected stint again to restore the full race."
