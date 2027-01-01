@@ -150,6 +150,7 @@ const mock = async (
     delay?: number
     failFullRace?: boolean
     failGap?: boolean
+    failFrom?: string
     failRace?: string
     requests?: string[]
     path?: string
@@ -189,6 +190,12 @@ const mock = async (
       url.pathname.endsWith('/compare') &&
       url.searchParams.get('from') === '1' &&
       url.searchParams.get('to') === String(race.totalLaps)
+    )
+      return route.fulfill({ status: 503 })
+    if (
+      state.failFrom &&
+      url.pathname.endsWith('/compare') &&
+      url.searchParams.get('from') === state.failFrom
     )
       return route.fulfill({ status: 503 })
     return route.fulfill({ json: race ? comparison(race, url.searchParams) : races })
@@ -910,6 +917,43 @@ test('a delayed cut from one range to another keeps the Gap axis on the new rang
   await expect(gapTicks(page).filter({ hasText: /^25$/ })).toBeVisible()
   await expect(gapTicks(page).filter({ hasText: /^53$/ })).toBeVisible()
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[5-9]|[3-4][0-9]|5[0-3])/)
+})
+
+test('a delayed 503 after LEC 25–53 to PIA 35–53 leaves Retry clickable', async ({ page }) => {
+  const state: { delay?: number; failFrom?: string } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'LEC', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'PIA', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await choose(page, 'First lap', '25')
+  await expect(picker(page, 'First lap')).toContainText('25')
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await expect(gapTicks(page).filter({ hasText: /^25$/ })).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^53$/ })).toBeVisible()
+  state.delay = 1000
+  state.failFrom = '35'
+  await choose(page, 'First lap', '35')
+  await expect(picker(page, 'First lap')).toContainText('35')
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expectHeldGap(page)
+  await expect(page.getByText(/API unavailable/)).toBeVisible()
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  const retry = page.getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  state.failFrom = undefined
+  state.delay = 0
+  await retry.click({ timeout: 3000 })
+  await expect(page.getByText(/API unavailable/)).toHaveCount(0)
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await expect(picker(page, 'First lap')).toContainText('35')
+  await expect(page.getByRole('heading', { name: 'LEC', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'PIA', exact: true })).toBeVisible()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^35$/ })).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^53$/ })).toBeVisible()
 })
 
 test('a Gap prefix error drops the held chart and shows the API error', async ({ page }) => {
