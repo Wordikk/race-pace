@@ -5,7 +5,8 @@ type Dashboard = ReturnType<typeof useComparison>
 
 const complete = (dashboard: Dashboard) =>
   Boolean(
-    dashboard.comparison &&
+    dashboard.ready &&
+      dashboard.comparison &&
       dashboard.classification &&
       dashboard.selection &&
       dashboard.drivers &&
@@ -23,7 +24,15 @@ export const useHeldDashboard = (dashboard: Dashboard) => {
     !dashboard.empty &&
     complete(held.current) &&
     held.current.race?.id !== dashboard.race?.id
-  if (!stale) return { ...dashboard, stale: Boolean(dashboard.gapHeld), selectedRace: dashboard.race }
+  const holdingSelection = Boolean(
+    dashboard.comparison && !dashboard.ready && !dashboard.preview && !dashboard.failed && !dashboard.empty
+  )
+  if (!stale)
+    return {
+      ...dashboard,
+      stale: Boolean(dashboard.gapHeld || holdingSelection),
+      selectedRace: dashboard.race
+    }
   return {
     ...held.current,
     races: dashboard.races ?? held.current.races,
