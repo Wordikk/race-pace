@@ -118,62 +118,75 @@ test('keeps the pair by code, reports a missing driver, and lists other races on
   expect(otherRaceCalls.length).toBeGreaterThan(0)
 })
 
+const readmeShots = [
+  {
+    width: 1280,
+    path: '',
+    file: 'desktop.png',
+    heading: 'Lap times',
+    fullPage: true
+  },
+  {
+    width: 360,
+    path: '',
+    file: 'mobile.png',
+    heading: 'Lap times',
+    fullPage: true
+  },
+  {
+    width: 1280,
+    path: '&chart=gap',
+    file: 'desktop-gap.png',
+    heading: 'Gap',
+    fullPage: true
+  },
+  {
+    width: 360,
+    path: '&chart=gap',
+    file: 'mobile-gap.png',
+    heading: 'Gap',
+    fullPage: true
+  },
+  {
+    width: 1280,
+    path: '',
+    file: 'desktop-stints.png',
+    region: 'stints-desktop',
+    fullPage: false
+  },
+  {
+    width: 360,
+    path: '',
+    file: 'mobile-stints.png',
+    region: 'stints-mobile',
+    fullPage: false
+  }
+] as const
+
 test('screenshots for the README', async ({ page }) => {
-  const settled = page.getByText(/Saved example|API unavailable|Connecting to API/)
+  const pendingOrError = page.getByText(/Saved example|API unavailable|Connecting to API/)
   const italyLecPia = `${origin}/?race=italy-2024&driverA=16&driverB=81`
   const settleItaly = async () => {
     await expect(page.getByText('46 of 53 laps included')).toBeVisible()
-    await expect(settled).toHaveCount(0)
+    await expect(pendingOrError).toHaveCount(0)
     await expectReadmeCaptionPair(page)
   }
 
-  await page.setViewportSize({ width: 1280, height: 800 })
-  const desktopItaly = waitForCompare(page, 'italy-2024')
-  await page.goto(italyLecPia)
-  await desktopItaly
-  await settleItaly()
-  await expect(page.getByRole('heading', { name: 'Lap times' })).toBeVisible()
-  await page.screenshot({ path: '../../docs/screenshots/desktop.png', fullPage: true })
-
-  await page.setViewportSize({ width: 360, height: 800 })
-  const mobileItaly = waitForCompare(page, 'italy-2024')
-  await page.goto(italyLecPia)
-  await mobileItaly
-  await settleItaly()
-  await expect(page.getByRole('heading', { name: 'Lap times' })).toBeVisible()
-  await page.screenshot({ path: '../../docs/screenshots/mobile.png', fullPage: true })
-
-  await page.setViewportSize({ width: 1280, height: 800 })
-  const desktopGap = waitForCompare(page, 'italy-2024')
-  await page.goto(`${italyLecPia}&chart=gap`)
-  await desktopGap
-  await settleItaly()
-  await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
-  await page.screenshot({ path: '../../docs/screenshots/desktop-gap.png', fullPage: true })
-
-  await page.setViewportSize({ width: 360, height: 800 })
-  const mobileGap = waitForCompare(page, 'italy-2024')
-  await page.goto(`${italyLecPia}&chart=gap`)
-  await mobileGap
-  await settleItaly()
-  await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
-  await page.screenshot({ path: '../../docs/screenshots/mobile-gap.png', fullPage: true })
-
-  await page.setViewportSize({ width: 1280, height: 800 })
-  const desktopStints = waitForCompare(page, 'italy-2024')
-  await page.goto(italyLecPia)
-  await desktopStints
-  await settleItaly()
-  await page.getByRole('heading', { name: 'Tyre strategy' }).scrollIntoViewIfNeeded()
-  await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
-  await page.screenshot({ path: '../../docs/screenshots/desktop-stints.png', fullPage: false })
-
-  await page.setViewportSize({ width: 360, height: 800 })
-  const mobileStints = waitForCompare(page, 'italy-2024')
-  await page.goto(italyLecPia)
-  await mobileStints
-  await settleItaly()
-  await page.getByRole('region', { name: 'Stint analysis' }).scrollIntoViewIfNeeded()
-  await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
-  await page.screenshot({ path: '../../docs/screenshots/mobile-stints.png', fullPage: false })
+  for (const shot of readmeShots) {
+    await page.setViewportSize({ width: shot.width, height: 800 })
+    const compare = waitForCompare(page, 'italy-2024')
+    await page.goto(`${italyLecPia}${shot.path}`)
+    await compare
+    await settleItaly()
+    if ('heading' in shot) await expect(page.getByRole('heading', { name: shot.heading })).toBeVisible()
+    if ('region' in shot && shot.region === 'stints-desktop') {
+      await page.getByRole('heading', { name: 'Tyre strategy' }).scrollIntoViewIfNeeded()
+      await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
+    }
+    if ('region' in shot && shot.region === 'stints-mobile') {
+      await page.getByRole('region', { name: 'Stint analysis' }).scrollIntoViewIfNeeded()
+      await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
+    }
+    await page.screenshot({ path: `../../docs/screenshots/${shot.file}`, fullPage: shot.fullPage })
+  }
 })
