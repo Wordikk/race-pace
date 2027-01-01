@@ -18,11 +18,16 @@ test.describe.configure({ mode: 'serial' })
 
 test('live dashboard loads the saved example then reaches the API', async ({ page }) => {
   const compare = waitForCompare(page, 'italy-2024')
+  let compareReady = false
+  void compare.then(() => {
+    compareReady = true
+  })
   await page.goto(`${origin}/`)
   await expect
     .poll(async () => {
       const text = await page.locator('body').innerText()
-      return /Saved example|Connecting to API|46 of 53 laps included/.test(text)
+      if (/Saved example|Connecting to API/.test(text)) return true
+      return compareReady && /46 of 53 laps included/.test(text)
     }, liveWait)
     .toBe(true)
   await compare
