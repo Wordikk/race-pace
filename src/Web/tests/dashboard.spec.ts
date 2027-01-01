@@ -305,7 +305,7 @@ test('marks virtual safety car laps with a band, table text and hollow markers',
 test('range, sample, race and share link restore', async ({ page, context }) => {
   await mock(page)
   await choose(page, 'Last lap', '1')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   await page.getByText('Clean laps', { exact: true }).click()
   await expect(page.getByText('1 of 1 laps included')).toBeVisible()
   await expect(page.getByText('No stops in range')).toHaveCount(2)
@@ -526,7 +526,7 @@ test('shows a message when a carried driver is absent and keeps numeric links', 
   await expect(page.getByText('TSU is not in this race.')).toBeVisible()
   await page.goto('/?race=britain-2024&driverA=10&driverB=16')
   await expect(picker(page, 'Driver A')).toContainText('Pierre Gasly')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   await page.goto('/?race=belgium-2026&driverA=3&driverB=1')
   await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
   await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
@@ -685,7 +685,7 @@ test('export image covers a partial range, an empty result and a render failure'
   await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-10.png')
 
   await choose(page, 'Last lap', '1')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   const empty = await readExportInput(page)
   expect(empty.lapCounts).toBe('0 of 1 laps included')
   expect(empty.medians).toEqual(['—', '—'])

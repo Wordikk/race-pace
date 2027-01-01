@@ -51,7 +51,7 @@ test('race list, pair change and share link restore', async ({ page, context }) 
   const britainGas = waitForCompare(page, 'britain-2024')
   await choose(page, 'Driver A', 'GAS · Pierre Gasly · Alpine')
   await britainGas
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   const abuDhabi = waitForCompare(page, 'abu-dhabi-2024')
   await choose(page, 'Race', 'Abu Dhabi Grand Prix 2024')
   await abuDhabi
@@ -107,7 +107,7 @@ test('keeps the pair by code, reports a missing driver, and lists other races on
   const britainGas = waitForCompare(page, 'britain-2024')
   await choose(page, 'Race', 'British Grand Prix 2024')
   await britainGas
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   const returnItaly = waitForCompare(page, 'italy-2024')
   await page.goto(`${origin}/?race=italy-2024&driverA=1&driverB=4`)
   await returnItaly
