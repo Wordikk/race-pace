@@ -1144,9 +1144,19 @@ const drive = async () => {
   } else if (feature === 'gap-chart') {
     const path = '/?race=italy-2024&driverA=16&driverB=81&chart=gap'
     for (const [width, height] of [[1280, 800], [360, 800]]) {
-      await openView(path, '46 of 53 laps included', width, height, ['Gap is the running sum', 'LEC', 'PIA'])
+      await openView(path, '46 of 53 laps included', width, height, ['LEC', 'PIA'])
       const body = await browserRpc(socketPath, { cmd: 'text' })
       if (!body.text.includes('Gap')) fail(`${feature} at ${width}px: Gap heading missing`)
+      const gapTip = await browserRpc(socketPath, {
+        cmd: 'count',
+        role: 'button',
+        name: 'About the gap chart',
+        exact: true
+      })
+      if (gapTip.count !== 1) fail(`${feature} at ${width}px: About the gap chart button missing`)
+      if (body.text.includes('Gap is the running sum')) {
+        fail(`${feature} at ${width}px: gap method text is visible while the About the gap chart tooltip is closed`)
+      }
       files.push(await capture(socketPath, evidence, feature, 'italy-gap', width))
     }
   } else if (feature === 'saved-example') {

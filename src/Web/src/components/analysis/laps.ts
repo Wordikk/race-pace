@@ -7,7 +7,7 @@ export const lastTimedLap = (laps: ComparedLap[]) => {
   return undefined
 }
 
-const seriesIn = (comparison: Comparison, number: number) =>
+export const seriesIn = (comparison: Comparison, number: number) =>
   comparison.driverA.number === number
     ? comparison.driverA
     : comparison.driverB.number === number

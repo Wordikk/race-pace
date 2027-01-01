@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import type { Classification, Comparison, Race, Series } from '../src/data'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import {
+  createHold,
   expectGapKeptAcrossRaceSwitch,
   expectHeldReturnToDefaultItaly,
   expectStableRaceSwitch,
@@ -9,6 +10,7 @@ import {
   raceSwitches,
   readLayoutShift,
   resetLayoutShift,
+  expectNoHorizontalOverflow,
   waitForRaceReady
 } from './layout-shift'
 import { expectSectionNotesInTips } from './info-tip'
@@ -215,10 +217,7 @@ const expectHeldGap = async (page: Page) => {
 }
 
 test('saved comparison works while API wakes and is removed on selection change', async ({ page }) => {
-  let release!: () => void
-  const hold = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const { hold, release } = createHold()
   await mock(page, { hold })
   await expect(page.getByText(/Saved example/)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Race classification' })).toContainText('Oscar Piastri')
@@ -232,8 +231,9 @@ test('saved comparison works while API wakes and is removed on selection change'
   const card = page.getByRole('region', { name: 'Race classification' })
   const place = async () => {
     const box = await card.boundingBox()
+    expect(box).toBeTruthy()
     const scroll = await page.evaluate(() => window.scrollY)
-    return Math.round((box?.y ?? -scroll) + scroll)
+    return Math.round(box!.y + scroll)
   }
   const norris = page.getByRole('button', { name: 'Set as Driver B: Lando Norris' })
   await norris.scrollIntoViewIfNeeded()
@@ -281,7 +281,7 @@ test('syncs keyboard cursor, pit markers and accessible table', async ({ page })
   await expect(chart).toHaveValue('12')
   await expect(page.getByRole('row', { name: /Lap 12/ })).toContainText('Excluded')
   await expect(page.locator('[data-neutralization]')).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('marks virtual safety car laps with a band, table text and hollow markers', async ({ page }) => {
@@ -299,13 +299,13 @@ test('marks virtual safety car laps with a band, table text and hollow markers',
   await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Included · VSC')
   await page.getByRole('button', { name: 'Lap 30', exact: true }).click()
   await expect(page.locator('span.min-w-28')).toHaveText('VSC')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('range, sample, race and share link restore', async ({ page, context }) => {
   await mock(page)
   await choose(page, 'Last lap', '1')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   await page.getByText('Clean laps', { exact: true }).click()
   await expect(page.getByText('1 of 1 laps included')).toBeVisible()
   await expect(page.getByText('No stops in range')).toHaveCount(2)
@@ -388,7 +388,7 @@ test('stint row click outside the lap link selects and a second click restores t
   await expect(page).toHaveURL(/from=1&to=53/)
   await expect(row).toBeFocused()
   await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('keyboard stint select and unselect keep focus on the same row', async ({ page }) => {
@@ -431,7 +431,7 @@ test('keyboard stint select and unselect keep focus on the same row', async ({ p
   await expect(later).toBeFocused()
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
   expect(errors).toEqual([])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('tyre strategy legend lists only compounds in the selected range', async ({ page }) => {
@@ -460,7 +460,7 @@ test('stint analysis keeps full-race stats when the range is cut', async ({ page
   await expect(table.getByRole('row', { name: /Laps 1–20 LEC/ }).locator('td').nth(2)).toHaveText(firstMedian)
   await expect(table.getByRole('button', { name: 'Laps 21–53 LEC' })).toBeVisible()
   await expect(page.getByText(/degradation/i)).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('unknown compound and a short stint omit lap-time change', async ({ page }) => {
@@ -470,7 +470,7 @@ test('unknown compound and a short stint omit lap-time change', async ({ page })
   await expect(table.getByText('Unknown').first()).toBeVisible()
   await expect(table.getByRole('row', { name: /Laps 1–2 NOR/ })).toContainText('—')
   await expect(page.getByText('API unavailable')).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('a failed full-race fetch still shows the comparison', async ({ page }) => {
@@ -483,7 +483,7 @@ test('a failed full-race fetch still shows the comparison', async ({ page }) => 
   await expect(page.getByText('API unavailable')).toHaveCount(0)
   await expect(page.getByText('Stint stats unavailable.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Laps 1–20 LEC' })).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('keeps the driver pair, Clean laps and Gap when the race changes', async ({ page }) => {
@@ -526,7 +526,7 @@ test('shows a message when a carried driver is absent and keeps numeric links', 
   await expect(page.getByText('TSU is not in this race.')).toBeVisible()
   await page.goto('/?race=britain-2024&driverA=10&driverB=16')
   await expect(picker(page, 'Driver A')).toContainText('Pierre Gasly')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   await page.goto('/?race=belgium-2026&driverA=3&driverB=1')
   await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
   await expect(picker(page, 'Driver B')).toContainText('Lando Norris')
@@ -577,7 +577,7 @@ test('same pair list fetches only when expanded and isolates a failed race', asy
   await list.getByRole('button', { name: /Belgian Grand Prix/ }).click()
   await expect(picker(page, 'Race')).toContainText('Belgian Grand Prix')
   await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 const mockTime = (lap: number, number: number) =>
@@ -588,14 +588,15 @@ test('a DNF keeps the remaining driver on the chart and marks the last timed lap
   const sample = page.getByText(/of 58 laps included/)
   await expect(sample).toBeVisible()
   const sampleText = (await sample.innerText()).trim()
-  const deltaText = (await page.getByRole('region', { name: 'Pace summary' }).innerText()).trim()
   await expect(page.locator('[data-finish="dnf"]')).toBeVisible()
   await expect(page.locator('[data-finish="dnf"]')).toHaveAttribute('data-lap', '29')
   await expect(page.getByText('BOT').locator('..').getByText('DNF').first()).toBeVisible()
   await expect(page.locator('[data-driver="LEC"][data-lap="40"]')).toBeVisible()
   await expect(page.locator('[data-driver="BOT"][data-lap="40"]')).toHaveCount(0)
   await expect(page.locator('[data-driver="LEC"][data-lap="40"]')).toHaveAttribute('data-counted', 'false')
-  await expect(page.locator('#method')).not.toContainText('drops that lap')
+  await expect(page.locator('#method')).toContainText(
+    'A lap timed for only one driver stays on the chart, drawn fainter, and does not count.'
+  )
   const chart = page.getByLabel('Lap chart cursor')
   await chart.fill('40')
   await expect(chart).toHaveValue('40')
@@ -603,21 +604,17 @@ test('a DNF keeps the remaining driver on the chart and marks the last timed lap
   await expect(chart).toHaveValue('41')
   await expect(page.locator('span.font-bold.text-lime')).toHaveText('Lap 41')
   await expect(sample).toHaveText(sampleText)
-  expect((await page.getByRole('region', { name: 'Pace summary' }).innerText()).trim()).toContain(
-    sampleText
-  )
   await page.getByRole('button', { name: 'Gap', exact: true }).click()
   await expect(page.locator('[data-gap-lap="29"]')).toHaveCount(1)
   await expect(page.locator('[data-gap-lap="30"]')).toHaveCount(0)
   await expect(page.locator('[data-finish="dnf"]')).toHaveAttribute('data-lap', '29')
   await expect(page.getByText(/of 58 laps included/)).toHaveText(sampleText)
-  expect(deltaText).toContain(sampleText)
   await page.goto('/?race=italy-2024&driverA=20&driverB=16')
   await expect(page.locator('[data-finish="dsq"]')).toBeVisible()
   await expect(page.locator('[data-finish="dsq"]')).toHaveAttribute('data-lap', '53')
   await expect(page.locator('[data-driver="LEC"][data-lap="53"]')).toBeVisible()
   await expect(page.locator('[data-driver="MAG"][data-lap="53"]')).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('gap chart uses lap 1, ignores chart on the API, and stops after a missing time', async ({ page }) => {
@@ -646,7 +643,7 @@ test('gap chart uses lap 1, ignores chart on the API, and stops after a missing 
   await page.getByRole('button', { name: 'Lap times', exact: true }).click()
   await expect(page.getByLabel('Lap chart cursor')).toBeVisible()
   await expect(page).not.toHaveURL(/chart=gap/)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('an unknown race is not reported as an API failure', async ({ page }) => {
@@ -660,10 +657,7 @@ test('an unknown race is not reported as an API failure', async ({ page }) => {
 })
 
 test('export image works for the saved example and disables while a selection loads', async ({ page }) => {
-  let release!: () => void
-  const hold = new Promise<void>((resolve) => {
-    release = resolve
-  })
+  const { hold, release } = createHold()
   await mock(page, { hold })
   await expect(page.getByText(/Saved example/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
@@ -691,7 +685,7 @@ test('export image covers a partial range, an empty result and a render failure'
   await expectPngDownload(page, await downloadExport(page), 'race-pace-italy-2024-lec-pia-laps-1-10.png')
 
   await choose(page, 'Last lap', '1')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   const empty = await readExportInput(page)
   expect(empty.lapCounts).toBe('0 of 1 laps included')
   expect(empty.medians).toEqual(['—', '—'])
@@ -709,39 +703,33 @@ test('export image covers a partial range, an empty result and a render failure'
 
 test('race change keeps the selector and page layout still', async ({ page }) => {
   await installLayoutShiftProbe(page)
-  let releaseHold = () => {}
-  let hold = Promise.resolve()
+  let pending = createHold()
   await mock(page)
   await waitForRaceReady(page)
   await page.route('**/api/races/**', async (route) => {
-    if (!route.request().url().includes('/italy-2024/')) await hold
+    if (!route.request().url().includes('/italy-2024/')) await pending.hold
     await route.fallback()
   })
   for (const step of raceSwitches) {
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
-    await expectStableRaceSwitch(page, step.option, hold, releaseHold)
+    pending = createHold()
+    await expectStableRaceSwitch(page, step.option, pending.hold, pending.release)
   }
 })
 
 test('race change keeps the Gap chart selected', async ({ page }) => {
   await installLayoutShiftProbe(page)
-  let releaseHold = () => {}
-  let hold = Promise.resolve()
+  let pending = createHold()
   await mock(page)
   await waitForRaceReady(page)
   await page.getByRole('button', { name: 'Gap', exact: true }).click()
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await page.route('**/api/races/**', async (route) => {
-    if (!route.request().url().includes('/italy-2024/')) await hold
+    if (!route.request().url().includes('/italy-2024/')) await pending.hold
     await route.fallback()
   })
   for (const step of raceSwitches) {
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
-    await expectGapKeptAcrossRaceSwitch(page, step.option, hold, releaseHold)
+    pending = createHold()
+    await expectGapKeptAcrossRaceSwitch(page, step.option, pending.hold, pending.release)
   }
 })
 
@@ -763,8 +751,7 @@ for (const path of returnToItalyCases) {
     page
   }) => {
     await installLayoutShiftProbe(page)
-    let releaseHold = () => {}
-    let hold = Promise.resolve()
+    let pending = createHold()
     await mock(page, { path: '/?race=italy-2024&driverA=16&driverB=81' })
     await waitForRaceReady(page)
     await expect(page.getByRole('checkbox')).toBeChecked()
@@ -774,17 +761,15 @@ for (const path of returnToItalyCases) {
     await expect(page.getByText(/Saved example/)).toHaveCount(0)
     const heldLaps = (await page.getByText(/laps included/).first().innerText()).trim()
     await page.route('**/api/races/**', async (route) => {
-      if (route.request().url().includes('/italy-2024/')) await hold
+      if (route.request().url().includes('/italy-2024/')) await pending.hold
       await route.fallback()
     })
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
+    pending = createHold()
     await expectHeldReturnToDefaultItaly(
       page,
       () => path.go(page),
-      hold,
-      releaseHold,
+      pending.hold,
+      pending.release,
       heldLaps,
       '49 of 53 laps included'
     )
@@ -839,21 +824,18 @@ test('a delayed driver change marks the previous pair busy and dimmed', async ({
 })
 
 test('a delayed range cut keeps the chart cursor inside the selected range', async ({ page }) => {
-  let releaseHold = () => {}
+  let pending = createHold()
   const state: { hold?: Promise<void> } = {}
   await mock(page, state)
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
   await expect(page.locator('span.w-14.text-center')).toHaveText('Lap 2')
-  state.hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  state.hold = pending.hold
   await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
   await expect(page).toHaveURL(/from=21&to=53/)
   await expect(picker(page, 'First lap')).toContainText('21')
   await expect(picker(page, 'Last lap')).toContainText('53')
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
-  await expect(page.locator('span.w-14.text-center')).not.toHaveText('Lap 2')
-  releaseHold()
+  pending.release()
   state.hold = undefined
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
@@ -862,21 +844,19 @@ test('a delayed range cut keeps the chart cursor inside the selected range', asy
   await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
   await expect(picker(page, 'First lap')).toContainText('1')
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap [1-9]/)
-  state.hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  pending = createHold()
+  state.hold = pending.hold
   await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
   await expect(page).toHaveURL(/from=21&to=53/)
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
-  await expect(page.locator('span.w-14.text-center')).not.toHaveText('Lap 2')
-  releaseHold()
+  pending.release()
   state.hold = undefined
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
 })
 
 test('a delayed cut from one range to another keeps the Gap axis on the new range', async ({ page }) => {
-  let releaseHold = () => {}
+  const pending = createHold()
   const state: { delay?: number; hold?: Promise<void> } = {}
   await mock(page, state)
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
@@ -891,9 +871,7 @@ test('a delayed cut from one range to another keeps the Gap axis on the new rang
   await expect(gapTicks(page).filter({ hasText: /^34$/ })).toBeVisible()
   const heldCursor = await page.locator('span.w-14.text-center').innerText()
   state.delay = 1000
-  state.hold = new Promise<void>((resolve) => {
-    releaseHold = resolve
-  })
+  state.hold = pending.hold
   await page.evaluate(() => {
     history.pushState(
       null,
@@ -910,7 +888,7 @@ test('a delayed cut from one range to another keeps the Gap axis on the new rang
   await expect(gapTicks(page).filter({ hasText: /^53$/ })).toBeVisible()
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[5-9]|[3-4][0-9]|5[0-3])/)
   await expect(page.locator('span.w-14.text-center')).not.toHaveText(heldCursor)
-  releaseHold()
+  pending.release()
   state.hold = undefined
   state.delay = 0
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)

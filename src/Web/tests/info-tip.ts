@@ -1,9 +1,9 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 const notes = [
   {
     button: 'About classification',
-    text: 'Click a driver to set Driver B. Ordered by laps completed, then'
+    text: 'Click a driver to set Driver B. The table is ordered by laps completed, then'
   },
   {
     button: 'About lap times',
@@ -11,12 +11,12 @@ const notes = [
   },
   {
     button: 'About stint analysis',
-    text: 'Each stint lists the compound, lap range, median of included laps'
+    text: "The table shows each stint's compound, lap range and median of included laps"
   }
 ] as const
 
-const tipBoxOnScreen = async (page: Page, selector: string) => {
-  const box = await page.locator(selector).boundingBox()
+const tipBoxOnScreen = async (page: Page, tip: Locator) => {
+  const box = await tip.boundingBox()
   const viewport = page.viewportSize()
   expect(box).toBeTruthy()
   expect(viewport).toBeTruthy()
@@ -47,7 +47,7 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
   await expect(method).toBeVisible()
   await expect(method).toContainText('Laps timed for both drivers count toward the medians and the delta.')
   await expect(lapTip).toHaveAttribute('aria-expanded', 'true')
-  await tipBoxOnScreen(page, '#method')
+  await tipBoxOnScreen(page, method)
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(heightBefore)
 
   if (isMobile) {
@@ -85,22 +85,15 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
   await expect(page.getByRole('tooltip', { name: /Click a driver to set Driver B/ })).toBeVisible()
   await expect(page.getByText('Simulated order, not the race result.')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByText('Click a driver to set Driver B. Ordered by laps completed, then')).toBeHidden()
+  await expect(page.getByText('Click a driver to set Driver B. The table is ordered by laps completed, then')).toBeHidden()
 
   const stintTip = page.getByRole('button', { name: 'About stint analysis' })
   await stintTip.scrollIntoViewIfNeeded()
   if (isMobile) await stintTip.tap()
   else await stintTip.hover()
-  const stintNote = page.getByRole('tooltip', { name: /Each stint lists the compound/ })
+  const stintNote = page.getByRole('tooltip', { name: /The table shows each stint's compound/ })
   await expect(stintNote).toBeVisible()
-  const stintBox = await stintNote.boundingBox()
-  const viewport = page.viewportSize()
-  expect(stintBox).toBeTruthy()
-  expect(viewport).toBeTruthy()
-  expect(stintBox!.x).toBeGreaterThanOrEqual(0)
-  expect(stintBox!.y).toBeGreaterThanOrEqual(0)
-  expect(stintBox!.x + stintBox!.width).toBeLessThanOrEqual(viewport!.width + 1)
-  expect(stintBox!.y + stintBox!.height).toBeLessThanOrEqual(viewport!.height + 1)
+  await tipBoxOnScreen(page, stintNote)
   await page.keyboard.press('Escape')
 
   if (!isMobile) {
@@ -110,7 +103,7 @@ export const expectSectionNotesInTips = async (page: Page, isMobile: boolean) =>
     await expect(page.getByRole('tooltip', { name: /Click a driver to set Driver B/ })).toBeVisible()
     await page.getByRole('button', { name: 'About lap times' }).hover()
     await expect(page.locator('#method')).toBeVisible()
-    await expect(page.getByText('Click a driver to set Driver B. Ordered by laps completed, then')).toBeHidden()
+    await expect(page.getByText('Click a driver to set Driver B. The table is ordered by laps completed, then')).toBeHidden()
     await page.keyboard.press('Escape')
   }
 

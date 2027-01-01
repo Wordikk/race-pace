@@ -1,10 +1,5 @@
 import type { Driver } from '../../data'
-
-const labels = {
-  dnf: 'Did not finish',
-  dns: 'Did not start',
-  dsq: 'Disqualified'
-} as const
+import { labels } from '../classification/FinishStatus'
 
 export const FinishMark = ({
   status,

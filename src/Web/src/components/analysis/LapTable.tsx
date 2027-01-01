@@ -10,15 +10,15 @@ export const LapTable = ({ value, lap, select }: Cursor) => (
       <Table2 size={16} className="mx-2 inline" />
       Lap data
     </summary>
-    <div tabIndex={0} role="region" aria-label="Lap times" className="max-h-96 overflow-auto rounded-b-xl">
+    <div tabIndex={0} role="region" aria-label="Lap data" className="max-h-96 overflow-auto rounded-b-xl">
       <table className="w-full text-left text-sm whitespace-nowrap">
         <caption className="sr-only">
-          Recorded lap times, tyre compounds, inclusion in median pace and safety-car or virtual-safety-car
-          marking
+          Lap times and tyre compounds for each lap, whether the lap counts toward the median, and
+          safety-car markings.
         </caption>
         <thead className="sticky top-0 bg-ink text-muted">
           <tr>
-            {['Lap', value.driverA.code, value.driverB.code, 'Sample'].map((name) => (
+            {['Lap', value.driverA.code, value.driverB.code, 'Median count'].map((name) => (
               <th className="px-5 py-3" scope="col" key={name}>
                 {name}
               </th>

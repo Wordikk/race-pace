@@ -1,10 +1,9 @@
-import { seconds, sourceLabel, time, type Comparison, type Series } from '../../data'
+import { raceLabel, seconds, sourceLabel, time, type Comparison, type Series } from '../../data'
 import { tyreColors } from '../tyres/tyres'
 
 export const EXPORT_WIDTH = 1200
 export const EXPORT_PAD = 36
 export const EXPORT_SECTION_GAP = 48
-export const SYNTHETIC_LABEL = 'Synthetic data'
 export const SYNTHETIC_NOTE = 'Simulated timing and tyre strategies, not race results.'
 const DISCLAIMER = 'Independent motorsport analysis. Not affiliated with Formula 1 or the FIA.'
 
@@ -34,11 +33,6 @@ export type ExportInput = {
   sourceLabel: string
   sourceNote: string
 }
-
-const raceTitle = (comparison: Comparison) =>
-  comparison.race.name.includes(String(comparison.race.year))
-    ? comparison.race.name
-    : `${comparison.race.name} ${comparison.race.year}`
 
 const visibleStints = (series: Series, from: number, to: number) =>
   series.stints
@@ -78,7 +72,7 @@ export const exportInput = (comparison: Comparison): ExportInput => {
     })
     .join(' | ')
   return {
-    race: raceTitle(comparison),
+    race: raceLabel(comparison.race),
     year: comparison.race.year,
     drivers: [driverA, driverB],
     from: comparison.from,
@@ -262,5 +256,5 @@ export const renderComparison = async (comparison: Comparison) => {
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('PNG encoding failed')
-  return { blob, input, filename: exportFilename(comparison), height, footerY, lastTextBottom }
+  return { blob, filename: exportFilename(comparison) }
 }

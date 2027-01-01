@@ -26,13 +26,36 @@ export const installLayoutShiftProbe = async (page: Page) => {
 export const resetLayoutShift = (page: Page) =>
   page.evaluate(() => {
     const state = (window as ShiftWindow).__layoutShift
-    if (!state) return
+    if (!state) throw new Error('layout shift probe is not installed')
     state.raw = 0
     state.standard = 0
   })
 
 export const readLayoutShift = (page: Page) =>
-  page.evaluate(() => (window as ShiftWindow).__layoutShift ?? { raw: 0, standard: 0 })
+  page.evaluate(() => {
+    const state = (window as ShiftWindow).__layoutShift
+    if (!state) throw new Error('layout shift probe is not installed')
+    return state
+  })
+
+export const createHold = () => {
+  let release = () => {}
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { hold, release }
+}
+
+export const expectNoHorizontalOverflow = async (page: Page, widths?: number[]) => {
+  if (!widths) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    return
+  }
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+}
 
 const raceBox = async (page: Page) => {
   const box = await picker(page, 'Race').boundingBox()
@@ -76,7 +99,7 @@ export const expectStableRaceSwitch = async (
   const after = await raceBox(page)
   expect(Math.abs(after.y - before.y)).toBeLessThan(1)
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   const shift = await readLayoutShift(page)
   expect(shift.raw).toBeLessThan(0.01)
   expect(shift.standard).toBeLessThan(0.01)

@@ -108,7 +108,7 @@ const handle = async (msg) => {
       await locator(msg).first().scrollIntoViewIfNeeded()
       return { ok: true }
     case 'revealLapTable': {
-      await page.locator('[aria-label="Lap times"]').evaluate((region) => {
+      await page.locator('[aria-label="Lap data"]').evaluate((region) => {
         let node = region
         while (node) {
           node.style.overflow = 'visible'

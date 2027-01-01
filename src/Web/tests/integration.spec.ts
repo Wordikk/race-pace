@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { downloadExport, expectHeaderFits, expectPngDownload, readExportInput } from './export'
 import {
+  createHold,
   expectGapKeptAcrossRaceSwitch,
   expectHeldReturnToDefaultItaly,
   expectStableRaceSwitch,
@@ -8,6 +9,7 @@ import {
   raceSwitches,
   readLayoutShift,
   resetLayoutShift,
+  expectNoHorizontalOverflow,
   waitForRaceReady
 } from './layout-shift'
 import { expectSectionNotesInTips } from './info-tip'
@@ -37,7 +39,7 @@ test('real API replaces the preview and restores a custom comparison', async ({ 
   await driver.click()
   await expect(page.getByRole('option')).toHaveCount(20)
   await page.getByRole('option', { name: 'GAS · Pierre Gasly · Alpine', exact: true }).click()
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('DNS')
   await expect(page.getByRole('region', { name: 'Race classification' }).getByRole('row', { name: /Gasly/ })).toContainText('DNS')
   await choose(page, 'Race', 'Abu Dhabi Grand Prix 2024')
@@ -49,7 +51,7 @@ test('real API replaces the preview and restores a custom comparison', async ({ 
   await expect(race).toContainText('Abu Dhabi')
   await expect(page.getByText('9 of 10 laps included')).toBeVisible()
   await expect(page.getByText(/Saved example|API unavailable/)).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])
 })
 
@@ -70,12 +72,9 @@ test('Australia shows the illustrative VSC and Clean laps sets those laps aside'
   await choose(page, 'First lap', '30')
   await choose(page, 'Last lap', '31')
   await page.getByText('Clean laps', { exact: true }).click()
-  await expect(page.getByText('No common laps')).toBeVisible()
-  await expect(page.getByText(/Clean laps also sets aside safety-car and virtual-safety-car laps/)).toBeVisible()
-  for (const width of [360, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Clean laps also excludes safety-car and virtual-safety-car laps/)).toBeVisible()
+  await expectNoHorizontalOverflow(page, [360, 1280])
   expect(errors).toEqual([])
 })
 
@@ -137,7 +136,7 @@ test('stint row click outside the lap link selects and a second click restores t
   await page.keyboard.press(' ')
   await expect(page).toHaveURL(/from=1&to=53/)
   await expect(row).toBeFocused()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])
 })
 
@@ -182,7 +181,7 @@ test('keyboard stint select and unselect keep focus on the same row', async ({ p
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[5-9]|[3-4][0-9]|5[0-3])/)
   await expect(page.getByText('46 of 53 laps included')).toHaveCount(0)
   expect(errors).toEqual([])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('tyre strategy legend lists only compounds in the selected range', async ({ page }) => {
@@ -233,7 +232,7 @@ test('Italy stints select a range and keep full-race stats', async ({ page }) =>
   await expect(page).not.toHaveURL(/from=17/)
   await expect(picker(page, 'First lap')).toContainText('1')
   await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])
 })
 
@@ -241,7 +240,7 @@ test('DNS driver and Australia VSC keep stint analysis usable', async ({ page })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto('/?race=britain-2024&driverA=10&driverB=81')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('DNS')
   await expect(page.getByRole('region', { name: 'Stint analysis' })).toContainText('No stints · Did not start')
   await expect(page.getByRole('button', { name: /Laps .* PIA/ }).first()).toBeVisible()
@@ -254,7 +253,7 @@ test('DNS driver and Australia VSC keep stint analysis usable', async ({ page })
   await expect(page.getByText('57 of 57 laps included')).toBeVisible()
   await expect(table.getByRole('row', { name: /Laps 17–34 PIA/ })).not.toContainText('1:20.596')
   await expect(page.getByText(/degradation/i)).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])
 })
 
@@ -298,7 +297,7 @@ test('keeps the pair by code across seasons, reports absence, and restores histo
   await page.goto('/?race=italy-2024&driverA=10&driverB=16')
   await expect(picker(page, 'Driver A')).toContainText('Pierre Gasly')
   await choose(page, 'Race', 'British Grand Prix 2024')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('DNS')
 
   await page.goto('/?race=italy-2024&driverA=1&driverB=4')
@@ -316,10 +315,7 @@ test('keeps the pair by code across seasons, reports absence, and restores histo
 
   await page.goto('/?race=italy-2024&driverA=16&driverB=81')
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
-  for (const width of [360, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [360, 1280])
   expect(errors).toEqual([])
 })
 
@@ -337,8 +333,9 @@ test('a DNF keeps the remaining driver plotted and leaves the delta unchanged', 
   await expect(page.locator('[data-driver="BOT"][data-lap="40"]')).toHaveCount(0)
   await expect(page.locator('[data-driver="LEC"][data-lap="40"]')).toHaveAttribute('data-counted', 'false')
   await expect(page.locator('[data-driver="LEC"][data-lap="29"]')).toHaveAttribute('data-counted', 'true')
-  await expect(page.locator('#method')).not.toContainText('drops that lap')
-  await expect(page.locator('#method')).not.toContainText('missing time still drops')
+  await expect(page.locator('#method')).toContainText(
+    'A lap timed for only one driver stays on the chart, drawn fainter, and does not count.'
+  )
   const chart = page.getByLabel('Lap chart cursor')
   await chart.fill('40')
   await expect(chart).toHaveValue('40')
@@ -363,10 +360,7 @@ test('a DNF keeps the remaining driver plotted and leaves the delta unchanged', 
   await page.goto('/?race=italy-2024&driverA=16&driverB=81')
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('0.0025s')
-  for (const width of [360, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [360, 1280])
   expect(errors).toEqual([])
 })
 
@@ -400,10 +394,7 @@ test('unknown race, same team, missing time and a single lap stay distinct', asy
   await expect(page.getByText('1 of 1 laps included')).toBeVisible()
   await expect(page.getByText('API unavailable')).toHaveCount(0)
 
-  for (const width of [320, 768, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [320, 768, 1280])
   expect(errors).toEqual([])
 })
 
@@ -448,10 +439,7 @@ test('gap chart counts from lap 1, flips on swap, and restores from the share UR
   await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
-  for (const width of [360, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [360, 1280])
   expect(errors).toEqual([])
 })
 
@@ -489,7 +477,7 @@ test('export image downloads a PNG of the current comparison', async ({ page }) 
 
   await choose(page, 'Race', 'British Grand Prix 2024')
   await choose(page, 'Driver A', 'GAS · Pierre Gasly · Alpine')
-  await expect(page.getByText('No common laps')).toBeVisible()
+  await expect(page.getByText('No common laps', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('DNS')
   await expect(page.getByRole('button', { name: 'Export image' })).toBeEnabled()
   const empty = await readExportInput(page)
@@ -564,29 +552,25 @@ test('export image stays the same while the Gap chart is shown', async ({ page }
 
 test('race change keeps the selector and page layout still', async ({ page }) => {
   await installLayoutShiftProbe(page)
-  let releaseHold = () => {}
-  let hold = Promise.resolve()
+  let pending = createHold()
   await page.route('**/api/races/**', async (route) => {
-    if (!route.request().url().includes('/italy-2024/')) await hold
+    if (!route.request().url().includes('/italy-2024/')) await pending.hold
     await route.continue()
   })
   await page.goto('/?race=italy-2024&driverA=16&driverB=81')
   await waitForRaceReady(page)
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
   for (const step of raceSwitches) {
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
-    await expectStableRaceSwitch(page, step.option, hold, releaseHold)
+    pending = createHold()
+    await expectStableRaceSwitch(page, step.option, pending.hold, pending.release)
   }
 })
 
 test('race change keeps the Gap chart selected', async ({ page }) => {
   await installLayoutShiftProbe(page)
-  let releaseHold = () => {}
-  let hold = Promise.resolve()
+  let pending = createHold()
   await page.route('**/api/races/**', async (route) => {
-    if (!route.request().url().includes('/italy-2024/')) await hold
+    if (!route.request().url().includes('/italy-2024/')) await pending.hold
     await route.continue()
   })
   await page.goto('/?race=italy-2024&driverA=16&driverB=81')
@@ -595,10 +579,8 @@ test('race change keeps the Gap chart selected', async ({ page }) => {
   await page.getByRole('button', { name: 'Gap', exact: true }).click()
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   for (const step of raceSwitches) {
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
-    await expectGapKeptAcrossRaceSwitch(page, step.option, hold, releaseHold)
+    pending = createHold()
+    await expectGapKeptAcrossRaceSwitch(page, step.option, pending.hold, pending.release)
   }
 })
 
@@ -620,8 +602,7 @@ for (const path of returnToItalyCases) {
     page
   }) => {
     await installLayoutShiftProbe(page)
-    let releaseHold = () => {}
-    let hold = Promise.resolve()
+    let pending = createHold()
     await page.goto('/?race=italy-2024&driverA=16&driverB=81')
     await waitForRaceReady(page)
     await expect(page.getByText('46 of 53 laps included')).toBeVisible()
@@ -632,17 +613,15 @@ for (const path of returnToItalyCases) {
     await expect(page.getByText(/Saved example/)).toHaveCount(0)
     const heldLaps = (await page.getByText(/laps included/).first().innerText()).trim()
     await page.route('**/api/races/**', async (route) => {
-      if (route.request().url().includes('/italy-2024/')) await hold
+      if (route.request().url().includes('/italy-2024/')) await pending.hold
       await route.continue()
     })
-    hold = new Promise<void>((resolve) => {
-      releaseHold = resolve
-    })
+    pending = createHold()
     await expectHeldReturnToDefaultItaly(
       page,
       () => path.go(page),
-      hold,
-      releaseHold,
+      pending.hold,
+      pending.release,
       heldLaps,
       '46 of 53 laps included'
     )

@@ -1,6 +1,6 @@
 import type { Driver } from '../../data'
 
-const labels = {
+export const labels = {
   dnf: 'Did not finish',
   dns: 'Did not start',
   dsq: 'Disqualified'
