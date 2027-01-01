@@ -594,7 +594,9 @@ test('a DNF keeps the remaining driver on the chart and marks the last timed lap
   await expect(page.locator('[data-driver="LEC"][data-lap="40"]')).toBeVisible()
   await expect(page.locator('[data-driver="BOT"][data-lap="40"]')).toHaveCount(0)
   await expect(page.locator('[data-driver="LEC"][data-lap="40"]')).toHaveAttribute('data-counted', 'false')
-  await expect(page.locator('#method')).not.toContainText('drops that lap')
+  await expect(page.locator('#method')).toContainText(
+    'A lap timed for only one driver stays on the chart, drawn fainter, and does not count.'
+  )
   const chart = page.getByLabel('Lap chart cursor')
   await chart.fill('40')
   await expect(chart).toHaveValue('40')
