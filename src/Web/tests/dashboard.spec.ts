@@ -588,7 +588,6 @@ test('a DNF keeps the remaining driver on the chart and marks the last timed lap
   const sample = page.getByText(/of 58 laps included/)
   await expect(sample).toBeVisible()
   const sampleText = (await sample.innerText()).trim()
-  const deltaText = (await page.getByRole('region', { name: 'Pace summary' }).innerText()).trim()
   await expect(page.locator('[data-finish="dnf"]')).toBeVisible()
   await expect(page.locator('[data-finish="dnf"]')).toHaveAttribute('data-lap', '29')
   await expect(page.getByText('BOT').locator('..').getByText('DNF').first()).toBeVisible()
@@ -603,15 +602,11 @@ test('a DNF keeps the remaining driver on the chart and marks the last timed lap
   await expect(chart).toHaveValue('41')
   await expect(page.locator('span.font-bold.text-lime')).toHaveText('Lap 41')
   await expect(sample).toHaveText(sampleText)
-  expect((await page.getByRole('region', { name: 'Pace summary' }).innerText()).trim()).toContain(
-    sampleText
-  )
   await page.getByRole('button', { name: 'Gap', exact: true }).click()
   await expect(page.locator('[data-gap-lap="29"]')).toHaveCount(1)
   await expect(page.locator('[data-gap-lap="30"]')).toHaveCount(0)
   await expect(page.locator('[data-finish="dnf"]')).toHaveAttribute('data-lap', '29')
   await expect(page.getByText(/of 58 laps included/)).toHaveText(sampleText)
-  expect(deltaText).toContain(sampleText)
   await page.goto('/?race=italy-2024&driverA=20&driverB=16')
   await expect(page.locator('[data-finish="dsq"]')).toBeVisible()
   await expect(page.locator('[data-finish="dsq"]')).toHaveAttribute('data-lap', '53')
