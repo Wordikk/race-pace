@@ -7,6 +7,7 @@ import { ChartToggle } from './ChartToggle'
 import { GapPlot } from './GapPlot'
 import { gapTrace, signedSeconds, type Chart } from './gap'
 import { LapTable } from './LapTable'
+import { inRange } from './laps'
 import { Plot } from './Plot'
 import { Strategy } from './Strategy'
 import { compoundAt } from '../tyres/tyres'
@@ -32,9 +33,12 @@ export const Analysis = ({
   gapTo?: number
   onChart: (chart: Chart) => void
 }) => {
-  const { driverA, driverB, from, to } = value
+  const chartFrom = gapFrom ?? value.from
+  const chartTo = gapTo ?? value.to
+  const view = inRange(value, chartFrom, chartTo)
+  const { driverA, driverB, from, to } = view
   const startLap = driverA.laps.find((item) => item.included)?.lap ?? from
-  const rangeKey = `${from}:${to}:${value.filtered}`
+  const rangeKey = `${from}:${to}:${view.filtered}`
   const [lap, select] = useState(startLap)
   const [seenRange, setSeenRange] = useState(rangeKey)
   const shownLap = seenRange === rangeKey ? lap : startLap
@@ -42,10 +46,7 @@ export const Analysis = ({
     setSeenRange(rangeKey)
     select(startLap)
   }
-  const cursor = { value, lap: shownLap, select }
-  const chartFrom = gapFrom ?? from
-  const chartTo = gapTo ?? to
-  const gapValue = chartFrom === from && chartTo === to ? value : { ...value, from: chartFrom, to: chartTo }
+  const cursor = { value: view, lap: shownLap, select }
   const gap = chart === 'gap' && gapSource ? gapTrace(gapSource.driverA, gapSource.driverB, chartFrom, chartTo) : undefined
   const gapAtLap = gap?.points.find((point) => point.lap === shownLap)?.gapMs
   return (
@@ -112,7 +113,7 @@ export const Analysis = ({
       </div>
       {chart === 'gap' ? (
         gapSource ? (
-          <GapPlot {...cursor} value={gapValue} source={gapSource} fullRace={fullRace} />
+          <GapPlot {...cursor} value={view} source={gapSource} fullRace={fullRace} />
         ) : (
           <p className="mt-6 text-sm text-muted">Loading lap times from lap 1…</p>
         )

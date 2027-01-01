@@ -27,5 +27,20 @@ export const retirementLap = (series: Series, value: Comparison, fullRace?: Comp
 export const otherSeries = (value: Comparison, series: Series) =>
   series.number === value.driverA.number ? value.driverB : value.driverA
 
+export const inRange = (value: Comparison, from: number, to: number): Comparison => {
+  if (value.from === from && value.to === to) return value
+  const clip = (series: Series) => {
+    const byLap = new Map(series.laps.map((item) => [item.lap, item]))
+    return {
+      ...series,
+      laps: Array.from({ length: to - from + 1 }, (_, index) => {
+        const lap = from + index
+        return byLap.get(lap) ?? { lap, timeMs: null, included: false, neutralized: null }
+      })
+    }
+  }
+  return { ...value, from, to, driverA: clip(value.driverA), driverB: clip(value.driverB) }
+}
+
 export const lapTime = (series: Series, lap: number) =>
   series.laps.find((item) => item.lap === lap)?.timeMs ?? null

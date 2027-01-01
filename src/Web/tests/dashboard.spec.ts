@@ -804,21 +804,112 @@ test('a delayed range change marks the held Gap chart busy and dimmed', async ({
   await expect(gapTicks(page).filter({ hasText: /^21$/ })).toBeVisible()
 })
 
-test('a delayed driver change does not keep the previous pair Gap chart', async ({ page }) => {
+test('a delayed driver change marks the previous pair busy and dimmed', async ({ page }) => {
   const state: { delay?: number } = {}
   await mock(page, state)
   await expect(page.getByText('49 of 53 laps included')).toBeVisible()
   await page.getByRole('button', { name: 'Gap', exact: true }).click()
   await expect(page.getByText(/LEC minus PIA/)).toBeVisible()
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'LEC', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tyre strategy' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
   state.delay = 1000
   await choose(page, 'Driver A', 'VER · Max Verstappen · Red Bull')
   await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
+  await expectHeldGap(page)
+  await expect(page.getByRole('heading', { name: 'LEC', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'PIA', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tyre strategy' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
   await expect(page.locator('[data-chart="gap"]')).toHaveCount(0)
   await expect(page.getByText('Loading lap times from lap 1…')).toBeVisible()
   state.delay = 0
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
   await expect(page.getByText(/VER minus PIA/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'VER', exact: true })).toBeVisible()
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+})
+
+test('a delayed range cut keeps the chart cursor inside the selected range', async ({ page }) => {
+  let releaseHold = () => {}
+  const state: { hold?: Promise<void> } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await expect(page.locator('span.w-14.text-center')).toHaveText('Lap 2')
+  state.hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
+  await expect(page).toHaveURL(/from=21&to=53/)
+  await expect(picker(page, 'First lap')).toContainText('21')
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
+  await expect(page.locator('span.w-14.text-center')).not.toHaveText('Lap 2')
+  releaseHold()
+  state.hold = undefined
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
+  await expect(picker(page, 'First lap')).toContainText('1')
+  await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap [1-9]/)
+  state.hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
+  await expect(page).toHaveURL(/from=21&to=53/)
+  await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
+  await expect(page.locator('span.w-14.text-center')).not.toHaveText('Lap 2')
+  releaseHold()
+  state.hold = undefined
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
+})
+
+test('a delayed cut from one range to another keeps the Gap axis on the new range', async ({ page }) => {
+  let releaseHold = () => {}
+  const state: { delay?: number; hold?: Promise<void> } = {}
+  await mock(page, state)
+  await expect(page.getByText('49 of 53 laps included')).toBeVisible()
+  await page.getByRole('button', { name: 'Gap', exact: true }).click()
+  await expect(page.locator('[data-chart="gap"]')).toBeVisible()
+  await choose(page, 'First lap', '17')
+  await choose(page, 'Last lap', '34')
+  await expect(picker(page, 'First lap')).toContainText('17')
+  await expect(picker(page, 'Last lap')).toContainText('34')
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await expect(gapTicks(page).filter({ hasText: /^17$/ })).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^34$/ })).toBeVisible()
+  const heldCursor = await page.locator('span.w-14.text-center').innerText()
+  state.delay = 1000
+  state.hold = new Promise<void>((resolve) => {
+    releaseHold = resolve
+  })
+  await page.evaluate(() => {
+    history.pushState(
+      null,
+      '',
+      '?race=italy-2024&driverA=16&driverB=81&from=25&to=53&filtered=true&chart=gap'
+    )
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(picker(page, 'First lap')).toContainText('25')
+  await expect(picker(page, 'Last lap')).toContainText('53')
+  await expectHeldGap(page)
+  await expect(gapTicks(page).filter({ hasText: /^17$/ })).toHaveCount(0)
+  await expect(gapTicks(page).filter({ hasText: /^25$/ })).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^53$/ })).toBeVisible()
+  await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[5-9]|[3-4][0-9]|5[0-3])/)
+  await expect(page.locator('span.w-14.text-center')).not.toHaveText(heldCursor)
+  releaseHold()
+  state.hold = undefined
+  state.delay = 0
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await expect(gapTicks(page).filter({ hasText: /^25$/ })).toBeVisible()
+  await expect(gapTicks(page).filter({ hasText: /^53$/ })).toBeVisible()
+  await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[5-9]|[3-4][0-9]|5[0-3])/)
 })
 
 test('a Gap prefix error drops the held chart and shows the API error', async ({ page }) => {
