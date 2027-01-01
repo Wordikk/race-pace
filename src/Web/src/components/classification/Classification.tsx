@@ -30,7 +30,7 @@ export const ClassificationCard = ({
   driverB: number
   onCompare: (changes: { driverA?: number; driverB?: number }) => void
 }) => {
-  const winner = value.order?.[0]
+  const winner = value.order[0]
   const [side, setSide] = useState<'driverA' | 'driverB'>('driverB')
   if (!winner) return null
   const leaderLaps = winner.laps
