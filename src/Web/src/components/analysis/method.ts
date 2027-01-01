@@ -1,0 +1,12 @@
+import type { Chart } from './gap'
+
+export const lapTimesMethod =
+  'Laps timed for both drivers count toward the medians and the delta. A lap timed for only one driver stays on the chart, drawn fainter, and does not count. A driver who did not finish or was disqualified is marked on the last lap that still has a time. The Clean laps filter also excludes lap 1, both drivers’ pit entry and exit laps, and safety-car and virtual-safety-car laps. Those neutralized laps stay marked on the chart. Delta compares median times, not race position. Neutralization uses the race-control lap number, not each driver’s lap start.'
+
+export const gapMethod =
+  'Gap is the running sum of Driver A minus Driver B lap times, counted from lap 1. Pit stops and safety-car laps stay in the gap. The selected range only changes which laps are shown. The line stops after the first missing lap time. A driver who did not finish or was disqualified is marked on the last lap that still has a time. Clean laps does not change this chart.'
+
+export const chartMethod = (chart: Chart) => (chart === 'gap' ? gapMethod : lapTimesMethod)
+
+export const stintMethod =
+  'Each stint lists the compound, lap range, median of included laps and the linear lap-time change in milliseconds per lap when at least three included laps remain. Those figures use the full race with the current Clean laps setting, so they stay the same when the From–To range is cut. Choose a stint to set that range. Choose the selected stint again to restore the full race.'

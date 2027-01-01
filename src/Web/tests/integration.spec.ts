@@ -10,6 +10,7 @@ import {
   resetLayoutShift,
   waitForRaceReady
 } from './layout-shift'
+import { expectSectionNotesInTips } from './info-tip'
 import { choose, picker } from './picker'
 
 test('real API replaces the preview and restores a custom comparison', async ({ page }) => {
@@ -647,3 +648,11 @@ for (const path of returnToItalyCases) {
     )
   })
 }
+
+test('section notes stay in info tips until hover, tap or keyboard', async ({ page, isMobile }) => {
+  await page.goto('/?race=italy-2024&driverA=16&driverB=81')
+  await expect(page.getByText('46 of 53 laps included')).toBeVisible()
+  await expect(page.getByText(/Saved example|API unavailable|Connecting to API/)).toHaveCount(0)
+  await expectSectionNotesInTips(page, isMobile)
+})
+
