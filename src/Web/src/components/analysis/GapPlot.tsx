@@ -2,6 +2,7 @@ import type { Comparison } from '../../data'
 import { FinishMark } from './FinishMark'
 import { lapPosition, type Cursor } from './cursor'
 import { gapTrace, signedSeconds } from './gap'
+import { LapTicks } from './LapTicks'
 import { retirementLap } from './laps'
 import { NeutralizationBands } from './NeutralizationBands'
 import { Scrubber } from './Scrubber'
@@ -21,8 +22,6 @@ export const GapPlot = ({
   const step = gaps.length ? Math.ceil(Math.max(400, high - low) / 400) * 100 : 400
   const top = gaps.length ? Math.floor(low / 100) * 100 - step / 2 : -step
   const y = (ms: number) => (1 - (ms - top) / (5 * step)) * 100
-  const count = value.to - value.from + 1
-  const ticks = Math.min(count, 9)
   const path = trace.points
     .map((point, index) => {
       const x = lapPosition(point.lap, value)
@@ -52,18 +51,7 @@ export const GapPlot = ({
               </span>
             </div>
           ))}
-        {Array.from({ length: ticks }, (_, i) => {
-          const tick = value.from + Math.round((i * (count - 1)) / Math.max(1, ticks - 1))
-          return (
-            <span
-              key={tick}
-              style={{ left: `${lapPosition(tick, value)}%` }}
-              className={`absolute -bottom-6 -translate-x-1/2 text-[11px] text-muted ${i % 2 && ticks > 5 ? 'hidden sm:block' : ''}`}
-            >
-              {tick}
-            </span>
-          )
-        })}
+        <LapTicks value={value} />
         <span className="label absolute -bottom-6 -left-16 sm:-left-20">Lap</span>
         {!!trace.points.length && (
           <div aria-hidden className="absolute inset-0 text-lime">

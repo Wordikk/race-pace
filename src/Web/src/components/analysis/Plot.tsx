@@ -1,6 +1,7 @@
 import { time, type Comparison, type Series } from '../../data'
 import { FinishMark } from './FinishMark'
 import { lapPosition, type Cursor } from './cursor'
+import { LapTicks } from './LapTicks'
 import { lapTime, otherSeries, retirementLap } from './laps'
 import { NeutralizationBands } from './NeutralizationBands'
 import { Scrubber } from './Scrubber'
@@ -40,8 +41,6 @@ export const Plot = ({
   const top = times.length ? Math.floor(Math.min(...times) / 100) * 100 - step / 2 : 0
   const y = (ms: number) => ((ms - top) / (5 * step)) * 100
   const clamp = (ms: number) => Math.min(100, Math.max(0, y(ms)))
-  const count = value.to - value.from + 1
-  const ticks = Math.min(count, 9)
   return (
     <div className="relative mt-6 mr-2 mb-10 ml-16 h-52 sm:h-64" data-chart="laps">
       <NeutralizationBands value={value} />
@@ -57,18 +56,7 @@ export const Plot = ({
             </span>
           </div>
         ))}
-      {Array.from({ length: ticks }, (_, i) => {
-        const tick = value.from + Math.round((i * (count - 1)) / Math.max(1, ticks - 1))
-        return (
-          <span
-            key={tick}
-            style={{ left: `${lapPosition(tick, value)}%` }}
-            className={`absolute -bottom-6 -translate-x-1/2 text-[11px] text-muted ${i % 2 && ticks > 5 ? 'hidden sm:block' : ''}`}
-          >
-            {tick}
-          </span>
-        )
-      })}
+      <LapTicks value={value} />
       <span className="label absolute -bottom-6 -left-16">Lap</span>
       {drivers.map((driver, index) => {
         const points = seriesLaps[index].map((item) => ({
