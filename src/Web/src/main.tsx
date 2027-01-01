@@ -95,7 +95,7 @@ const App = () => {
                 {preview && (
                   <span>
                     Saved example · {race?.name} · {comparison?.driverA.code} vs {comparison?.driverB.code} · Full
-                    race, filtered.
+                    race, Clean laps on.
                   </span>
                 )}
                 {failed ? (
