@@ -10,7 +10,7 @@ An independent project by [Mateusz Kropidłowski](https://mateuszkropidlowski.de
 - API: [race-pace-x8ms.onrender.com/health](https://race-pace-x8ms.onrender.com/health) ([OpenAPI](https://race-pace-x8ms.onrender.com/openapi/v1.json))
 - Default comparison: [Italy 2024 · Leclerc vs Piastri](https://race.mateuszkropidlowski.dev/?race=italy-2024&driverA=16&driverB=81)
 
-On the first visit the dashboard shows a saved synthetic example while the free API wakes. After live data has loaded, returning to Italy keeps the previous race on screen until the live comparison is ready.
+On the first visit the dashboard shows a saved synthetic example while the free API wakes.
 
 The public API serves only synthetic data.
 
@@ -45,7 +45,7 @@ Stint analysis:
 - A collapsed “Same pair in other races” list that loads only when expanded, shows each race’s median delta, and opens that race from a row.
 - A shareable link that restores the selected race, drivers, lap range and Gap chart.
 - An Export image button that downloads a PNG of the current comparison: race, drivers, lap range, medians, lap counts, tyre strategy and the synthetic-data label. Export image writes a 1200-wide PNG sized to the comparison content, named `race-pace-<race>-<driverA>-<driverB>-laps-<from>-<to>.png`.
-- An ASP.NET Core API and a React dashboard. The saved example appears only on the first API wake. After live data has loaded, a return to Italy holds the last live view.
+- The project has an ASP.NET Core API and a React dashboard.
 
 ## Run locally
 
