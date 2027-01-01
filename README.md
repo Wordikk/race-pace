@@ -56,7 +56,7 @@ docker build -f src/Api/Dockerfile -t race-pace-api:local .
 docker run --rm -p 127.0.0.1:5050:8080 race-pace-api:local
 ```
 
-Alternatively, use `dotnet run --project src/Api` with the .NET 10 SDK. A local historical file is used only when both `ASPNETCORE_ENVIRONMENT=Development` and `RACEPACE_DATA` point at it, for example `data/local/races.json`. Production ignores that variable, and `--export` refuses any file that is not entirely synthetic. In another terminal:
+Alternatively, use `dotnet run --project src/Api` with the .NET 10 SDK. To load a local historical file, set `ASPNETCORE_ENVIRONMENT=Development` and set `RACEPACE_DATA` to the file path, for example `data/local/races.json`. Production ignores that variable, and `--export` refuses any file that is not entirely synthetic. In another terminal:
 
 ```sh
 cd src/Web
