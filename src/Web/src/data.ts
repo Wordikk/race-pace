@@ -249,25 +249,30 @@ export const useComparison = () => {
       ? apiQuery({ ...selection, from: 1, to: race.totalLaps })
       : undefined
   const fullResult = useResource<Comparison>(fullQuery && `${path}/compare?${fullQuery}`, attempt)
-  const matches = (value?: Comparison) =>
-    value &&
-    selection &&
-    value.driverA.number === driverA &&
-    value.driverB.number === driverB &&
-    value.race.id === raceId &&
-    value.race.source === race?.source &&
-    value.from === selection.from &&
-    value.to === selection.to &&
-    value.filtered === selection.filtered
-  const matchesFull = (value?: Comparison) =>
+  const samePair = (value?: Comparison) =>
     Boolean(
       value &&
         selection &&
         race &&
-        value.driverA.number === driverA &&
-        value.driverB.number === driverB &&
-        value.race.id === raceId &&
+        value.race.id === selection.race &&
         value.race.source === race.source &&
+        value.driverA.number === selection.driverA &&
+        value.driverB.number === selection.driverB
+    )
+  const matches = (value?: Comparison) =>
+    Boolean(
+      samePair(value) &&
+        value &&
+        selection &&
+        value.from === selection.from &&
+        value.to === selection.to &&
+        value.filtered === selection.filtered
+    )
+  const matchesFull = (value?: Comparison) =>
+    Boolean(
+      samePair(value) &&
+        value &&
+        race &&
         value.from === 1 &&
         value.to === race.totalLaps &&
         value.filtered === selection.filtered
@@ -312,16 +317,6 @@ export const useComparison = () => {
     gapResult.data.to === selection.to
       ? gapResult.data
       : undefined
-  const samePair = (value?: Comparison) =>
-    Boolean(
-      value &&
-        selection &&
-        race &&
-        value.race.id === selection.race &&
-        value.race.source === race.source &&
-        value.driverA.number === selection.driverA &&
-        value.driverB.number === selection.driverB
-    )
   const coversGap = (value?: Comparison) =>
     Boolean(samePair(value) && value && selection && value.from === 1 && value.to >= selection.to)
   const liveGap =
