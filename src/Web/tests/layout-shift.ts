@@ -38,6 +38,17 @@ export const readLayoutShift = (page: Page) =>
     return state
   })
 
+export const expectNoHorizontalOverflow = async (page: Page, widths?: number[]) => {
+  if (!widths) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    return
+  }
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+}
+
 const raceBox = async (page: Page) => {
   const box = await picker(page, 'Race').boundingBox()
   expect(box).toBeTruthy()
@@ -80,7 +91,7 @@ export const expectStableRaceSwitch = async (
   const after = await raceBox(page)
   expect(Math.abs(after.y - before.y)).toBeLessThan(1)
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   const shift = await readLayoutShift(page)
   expect(shift.raw).toBeLessThan(0.01)
   expect(shift.standard).toBeLessThan(0.01)

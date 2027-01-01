@@ -9,6 +9,7 @@ import {
   raceSwitches,
   readLayoutShift,
   resetLayoutShift,
+  expectNoHorizontalOverflow,
   waitForRaceReady
 } from './layout-shift'
 import { expectSectionNotesInTips } from './info-tip'
@@ -282,7 +283,7 @@ test('syncs keyboard cursor, pit markers and accessible table', async ({ page })
   await expect(chart).toHaveValue('12')
   await expect(page.getByRole('row', { name: /Lap 12/ })).toContainText('Excluded')
   await expect(page.locator('[data-neutralization]')).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('marks virtual safety car laps with a band, table text and hollow markers', async ({ page }) => {
@@ -300,7 +301,7 @@ test('marks virtual safety car laps with a band, table text and hollow markers',
   await expect(page.getByRole('row', { name: /Lap 30/ })).toContainText('Included · VSC')
   await page.getByRole('button', { name: 'Lap 30', exact: true }).click()
   await expect(page.locator('span.min-w-28')).toHaveText('VSC')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('range, sample, race and share link restore', async ({ page, context }) => {
@@ -389,7 +390,7 @@ test('stint row click outside the lap link selects and a second click restores t
   await expect(page).toHaveURL(/from=1&to=53/)
   await expect(row).toBeFocused()
   await expect(picker(page, 'Driver A')).toContainText('Max Verstappen')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('keyboard stint select and unselect keep focus on the same row', async ({ page }) => {
@@ -432,7 +433,7 @@ test('keyboard stint select and unselect keep focus on the same row', async ({ p
   await expect(later).toBeFocused()
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
   expect(errors).toEqual([])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('tyre strategy legend lists only compounds in the selected range', async ({ page }) => {
@@ -461,7 +462,7 @@ test('stint analysis keeps full-race stats when the range is cut', async ({ page
   await expect(table.getByRole('row', { name: /Laps 1–20 LEC/ }).locator('td').nth(2)).toHaveText(firstMedian)
   await expect(table.getByRole('button', { name: 'Laps 21–53 LEC' })).toBeVisible()
   await expect(page.getByText(/degradation/i)).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('unknown compound and a short stint omit lap-time change', async ({ page }) => {
@@ -471,7 +472,7 @@ test('unknown compound and a short stint omit lap-time change', async ({ page })
   await expect(table.getByText('Unknown').first()).toBeVisible()
   await expect(table.getByRole('row', { name: /Laps 1–2 NOR/ })).toContainText('—')
   await expect(page.getByText('API unavailable')).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('a failed full-race fetch still shows the comparison', async ({ page }) => {
@@ -484,7 +485,7 @@ test('a failed full-race fetch still shows the comparison', async ({ page }) => 
   await expect(page.getByText('API unavailable')).toHaveCount(0)
   await expect(page.getByText('Stint stats unavailable.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Laps 1–20 LEC' })).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('keeps the driver pair, Clean laps and Gap when the race changes', async ({ page }) => {
@@ -578,7 +579,7 @@ test('same pair list fetches only when expanded and isolates a failed race', asy
   await list.getByRole('button', { name: /Belgian Grand Prix/ }).click()
   await expect(picker(page, 'Race')).toContainText('Belgian Grand Prix')
   await expect(picker(page, 'Driver A')).toContainText('Charles Leclerc')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 const mockTime = (lap: number, number: number) =>
@@ -618,7 +619,7 @@ test('a DNF keeps the remaining driver on the chart and marks the last timed lap
   await expect(page.locator('[data-finish="dsq"]')).toHaveAttribute('data-lap', '53')
   await expect(page.locator('[data-driver="LEC"][data-lap="53"]')).toBeVisible()
   await expect(page.locator('[data-driver="MAG"][data-lap="53"]')).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('gap chart uses lap 1, ignores chart on the API, and stops after a missing time', async ({ page }) => {
@@ -647,7 +648,7 @@ test('gap chart uses lap 1, ignores chart on the API, and stops after a missing 
   await page.getByRole('button', { name: 'Lap times', exact: true }).click()
   await expect(page.getByLabel('Lap chart cursor')).toBeVisible()
   await expect(page).not.toHaveURL(/chart=gap/)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('an unknown race is not reported as an API failure', async ({ page }) => {

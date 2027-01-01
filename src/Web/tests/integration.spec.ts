@@ -8,6 +8,7 @@ import {
   raceSwitches,
   readLayoutShift,
   resetLayoutShift,
+  expectNoHorizontalOverflow,
   waitForRaceReady
 } from './layout-shift'
 import { expectSectionNotesInTips } from './info-tip'
@@ -49,7 +50,7 @@ test('real API replaces the preview and restores a custom comparison', async ({ 
   await expect(race).toContainText('Abu Dhabi')
   await expect(page.getByText('9 of 10 laps included')).toBeVisible()
   await expect(page.getByText(/Saved example|API unavailable/)).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])
 })
 
@@ -72,10 +73,7 @@ test('Australia shows the illustrative VSC and Clean laps sets those laps aside'
   await page.getByText('Clean laps', { exact: true }).click()
   await expect(page.getByText('No common laps')).toBeVisible()
   await expect(page.getByText(/Clean laps also excludes safety-car and virtual-safety-car laps/)).toBeVisible()
-  for (const width of [360, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [360, 1280])
   expect(errors).toEqual([])
 })
 
@@ -137,7 +135,7 @@ test('stint row click outside the lap link selects and a second click restores t
   await page.keyboard.press(' ')
   await expect(page).toHaveURL(/from=1&to=53/)
   await expect(row).toBeFocused()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])
 })
 
@@ -182,7 +180,7 @@ test('keyboard stint select and unselect keep focus on the same row', async ({ p
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[5-9]|[3-4][0-9]|5[0-3])/)
   await expect(page.getByText('46 of 53 laps included')).toHaveCount(0)
   expect(errors).toEqual([])
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 })
 
 test('tyre strategy legend lists only compounds in the selected range', async ({ page }) => {
@@ -233,7 +231,7 @@ test('Italy stints select a range and keep full-race stats', async ({ page }) =>
   await expect(page).not.toHaveURL(/from=17/)
   await expect(picker(page, 'First lap')).toContainText('1')
   await expect(page.getByRole('region', { name: 'Stint analysis' })).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])
 })
 
@@ -254,7 +252,7 @@ test('DNS driver and Australia VSC keep stint analysis usable', async ({ page })
   await expect(page.getByText('57 of 57 laps included')).toBeVisible()
   await expect(table.getByRole('row', { name: /Laps 17–34 PIA/ })).not.toContainText('1:20.596')
   await expect(page.getByText(/degradation/i)).toHaveCount(0)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])
 })
 
@@ -316,10 +314,7 @@ test('keeps the pair by code across seasons, reports absence, and restores histo
 
   await page.goto('/?race=italy-2024&driverA=16&driverB=81')
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
-  for (const width of [360, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [360, 1280])
   expect(errors).toEqual([])
 })
 
@@ -363,10 +358,7 @@ test('a DNF keeps the remaining driver plotted and leaves the delta unchanged', 
   await page.goto('/?race=italy-2024&driverA=16&driverB=81')
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Pace summary' })).toContainText('0.0025s')
-  for (const width of [360, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [360, 1280])
   expect(errors).toEqual([])
 })
 
@@ -400,10 +392,7 @@ test('unknown race, same team, missing time and a single lap stay distinct', asy
   await expect(page.getByText('1 of 1 laps included')).toBeVisible()
   await expect(page.getByText('API unavailable')).toHaveCount(0)
 
-  for (const width of [320, 768, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [320, 768, 1280])
   expect(errors).toEqual([])
 })
 
@@ -448,10 +437,7 @@ test('gap chart counts from lap 1, flips on swap, and restores from the share UR
   await expect(page.getByRole('heading', { name: 'Gap' })).toBeVisible()
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
   await expect(page.getByText('46 of 53 laps included')).toBeVisible()
-  for (const width of [360, 1280]) {
-    await page.setViewportSize({ width, height: 800 })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  }
+  await expectNoHorizontalOverflow(page, [360, 1280])
   expect(errors).toEqual([])
 })
 

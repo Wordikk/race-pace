@@ -1,5 +1,6 @@
 import { expect, type Download, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { expectNoHorizontalOverflow } from './layout-shift'
 
 const EXPORT_WIDTH = 1200
 const EXPORT_PAD = 36
@@ -42,7 +43,7 @@ export const expectHeaderFits = async (page: Page) => {
     expect(box!.x).toBeGreaterThanOrEqual(0)
     expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1)
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expectNoHorizontalOverflow(page)
 }
 
 export const downloadExport = async (page: Page) => {
