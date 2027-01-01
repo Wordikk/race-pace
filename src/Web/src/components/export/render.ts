@@ -4,7 +4,6 @@ import { tyreColors } from '../tyres/tyres'
 export const EXPORT_WIDTH = 1200
 export const EXPORT_PAD = 36
 export const EXPORT_SECTION_GAP = 48
-export const SYNTHETIC_LABEL = 'Synthetic data'
 export const SYNTHETIC_NOTE = 'Simulated timing and tyre strategies, not race results.'
 const DISCLAIMER = 'Independent motorsport analysis. Not affiliated with Formula 1 or the FIA.'
 
@@ -262,5 +261,5 @@ export const renderComparison = async (comparison: Comparison) => {
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('PNG encoding failed')
-  return { blob, input, filename: exportFilename(comparison), height, footerY, lastTextBottom }
+  return { blob, filename: exportFilename(comparison) }
 }
