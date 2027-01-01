@@ -341,7 +341,12 @@ export const useComparison = () => {
           : undefined
       : undefined
   const gapSource = liveGap ?? heldGap
-  const gapHeld = Boolean(gapSource && selection && (!fresh || !liveGap || fresh.from !== selection.from || fresh.to !== selection.to))
+  const gapHeld = Boolean(
+    !result.failed &&
+      gapSource &&
+      selection &&
+      (!fresh || !liveGap || fresh.from !== selection.from || fresh.to !== selection.to)
+  )
   const ready = Boolean(fresh)
   const failed = Boolean(
     catalog.failed ||
