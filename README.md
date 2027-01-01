@@ -82,11 +82,11 @@ The Gap chart plots the running sum of A minus B lap times from lap 1 over every
 
 ### Classification
 
-The classification card orders the field by laps completed, then by the sum of lap times. A missing time leaves that total unset. Drivers who completed the leader’s lap count show the gap. For drivers with fewer laps, the table shows the number of laps behind. A driver marked DNF, DNS or DSQ shows that status. The public demo uses illustrative finish statuses, not race results. On the public demo that order is simulated, not the official result.
+The classification card orders the field by laps completed, then by the sum of lap times. A missing time leaves that total unset. Drivers who completed the leader’s lap count show the gap. For drivers with fewer laps, the table shows the number of laps behind. A driver marked DNF, DNS or DSQ shows that status. The public demo uses illustrative finish statuses, not race results.
 
 ### Stint analysis
 
-Stint analysis lists each driver’s full-race stints. The median and lap-time change use included laps of that stint from the full race, with the same Clean laps flag as the comparison, so those figures stay the same when the From–To range is cut. Lap-time change is the linear trend in milliseconds per lap. When the range is already the full race, those stint figures come from the comparison itself. A second full-race fetch runs only after the From–To range is trimmed. A missing extra full-race fetch leaves the rest of the comparison on the page.
+Stint analysis lists each driver’s full-race stints. The median and lap-time change use included laps of that stint from the full race, with the same Clean laps flag as the comparison, so those figures stay the same when the From–To range is cut. Lap-time change is the linear trend in milliseconds per lap. When the range is already the full race, those stint figures come from the comparison itself. A second full-race fetch runs only after the From–To range is trimmed. If loading the full race fails, the dashboard still shows the rest of the comparison.
 
 The default Italy 2024 Leclerc–Piastri comparison stays 46 of 53 laps and −2.5 ms. Synthetic Australia 2025 includes an illustrative VSC on laps 30–31; that is not a historical result.
 
