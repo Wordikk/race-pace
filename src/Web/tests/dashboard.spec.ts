@@ -833,7 +833,6 @@ test('a delayed range cut keeps the chart cursor inside the selected range', asy
   await expect(picker(page, 'First lap')).toContainText('21')
   await expect(picker(page, 'Last lap')).toContainText('53')
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
-  await expect(page.locator('span.w-14.text-center')).not.toHaveText('Lap 2')
   pending.release()
   state.hold = undefined
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
@@ -848,7 +847,6 @@ test('a delayed range cut keeps the chart cursor inside the selected range', asy
   await page.getByRole('region', { name: 'Stint analysis' }).getByRole('row', { name: /Laps 21–53 LEC/ }).click()
   await expect(page).toHaveURL(/from=21&to=53/)
   await expect(page.locator('span.w-14.text-center')).toHaveText(/Lap (2[1-9]|[3-4][0-9]|5[0-3])/)
-  await expect(page.locator('span.w-14.text-center')).not.toHaveText('Lap 2')
   pending.release()
   state.hold = undefined
   await expect(page.locator('[data-chart="gap"]')).toBeVisible()
