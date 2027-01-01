@@ -345,7 +345,7 @@ export const useComparison = () => {
   const ready = Boolean(fresh)
   const failed = Boolean(
     catalog.failed ||
-      (known && (roster.failed || result.failed || (result.data && !live) || (needGapPrefix && gapResult.failed)))
+      (known && (roster.failed || result.failed || (result.data && !live) || gapFailed))
   )
   const settled = Boolean(catalog.data || catalog.failed)
   const empty = settled && Boolean(races && (!race || (drivers && drivers.length < 2)))
