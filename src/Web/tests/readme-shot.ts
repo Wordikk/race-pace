@@ -10,7 +10,7 @@ export const readmeItalyLecPia = {
 } as const
 
 export const expectReadmeCaptionPair = async (page: Page) => {
-  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
+  const readme = readFileSync(new URL('../../../README.md', import.meta.url), 'utf8')
   expect(readme).toContain(readmeItalyLecPia.captionPair)
   await expect(page).toHaveURL(new RegExp(`race=${readmeItalyLecPia.race}`))
   await expect(page).toHaveURL(new RegExp(`driverA=${readmeItalyLecPia.driverA}`))
