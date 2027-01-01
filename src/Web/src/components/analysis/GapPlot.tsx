@@ -32,9 +32,7 @@ export const GapPlot = ({
     .join(' ')
   const empty = dns
     ? `${dns.code} did not start. There is no gap to plot.`
-    : trace.breakLap
-      ? `The gap stops at lap ${trace.breakLap} because a lap time is missing.`
-      : 'No gap. A missing lap time stops the line.'
+    : `The gap stops at lap ${trace.breakLap} because a lap time is missing.`
   return (
     <>
       <div className="relative mt-6 mr-2 mb-10 ml-16 h-52 sm:ml-20 sm:h-64" data-chart="gap">
