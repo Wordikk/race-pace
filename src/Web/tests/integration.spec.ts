@@ -71,7 +71,7 @@ test('Australia shows the illustrative VSC and Clean laps sets those laps aside'
   await choose(page, 'Last lap', '31')
   await page.getByText('Clean laps', { exact: true }).click()
   await expect(page.getByText('No common laps')).toBeVisible()
-  await expect(page.getByText(/Clean laps also sets aside safety-car and virtual-safety-car laps/)).toBeVisible()
+  await expect(page.getByText(/Clean laps also excludes safety-car and virtual-safety-car laps/)).toBeVisible()
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

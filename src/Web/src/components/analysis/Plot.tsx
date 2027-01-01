@@ -133,7 +133,7 @@ export const Plot = ({
       })}
       {!times.length && (
         <p className="absolute inset-0 grid place-items-center text-center text-sm text-muted">
-          No shared times. Expand the range or turn off Clean laps. Clean laps also sets aside safety-car and
+          No common laps. Expand the range or turn off Clean laps. Clean laps also excludes safety-car and
           virtual-safety-car laps.
         </p>
       )}
