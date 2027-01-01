@@ -9,6 +9,7 @@ import {
   medianMs,
   stintIncludedLaps
 } from './stints'
+import { seriesIn } from './laps'
 import { stintMethod } from './method'
 
 const StintRows = ({
@@ -94,12 +95,7 @@ export const StintTable = ({
   failed?: boolean
   onSelect: (from: number, to: number) => void
 }) => {
-  const statsFor = (driver: Series) => {
-    if (!fullRace) return undefined
-    if (fullRace.driverA.number === driver.number) return fullRace.driverA
-    if (fullRace.driverB.number === driver.number) return fullRace.driverB
-    return undefined
-  }
+  const statsFor = (driver: Series) => (fullRace ? seriesIn(fullRace, driver.number) : undefined)
   const choose = (from: number, to: number) => {
     if (value.from === from && value.to === to) onSelect(1, value.race.totalLaps)
     else onSelect(from, to)
