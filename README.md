@@ -32,9 +32,9 @@ Stint analysis:
 | --- | --- |
 | ![Desktop stint analysis](docs/screenshots/desktop-stints.png) | ![Mobile stint analysis](docs/screenshots/mobile-stints.png) |
 
-## First version
+## Features
 
-- Any two drivers from six Grands Prix: Italy, Britain and Abu Dhabi in 2024, Australia in 2025, and Belgium and São Paulo in 2026. Spa is 44 laps and Interlagos is 71. The 2026 races include Audi and Cadillac, so each has 22 cars.
+- Any two drivers from six Grands Prix: Italy, Britain and Abu Dhabi in 2024, Australia in 2025, and Belgium and São Paulo in 2026. Belgium has 44 laps and São Paulo has 71. The 2026 races include Audi and Cadillac, so each has 22 cars.
 - Median race pace, lap times, tyre strategy and pit-stop time.
 - Per-stint analysis for both drivers: compound, laps, median of included laps, and lap-time change in ms/lap when a stint has at least three included laps. The whole stint row sets that range and updates the shareable link. Choose the selected stint again to restore the full race.
 - A Gap chart of the running sum of Driver A minus Driver B lap times from lap 1, including pits and safety-car laps. The selected range only limits what is shown. While a new range loads, the axis already follows that range. The line stops after the first missing lap time.
