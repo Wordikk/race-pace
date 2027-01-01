@@ -357,11 +357,10 @@ export const useComparison = () => {
 
   useEffect(() => {
     const pending = carried.current
-    if (!pending || pending.race !== raceId) {
-      if (pending && pending.race !== raceId) {
-        carried.current = undefined
-        setMissing([])
-      }
+    if (!pending) return
+    if (pending.race !== raceId) {
+      carried.current = undefined
+      setMissing([])
       return
     }
     if (!drivers) return
