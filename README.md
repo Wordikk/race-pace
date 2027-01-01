@@ -102,7 +102,7 @@ Retirement reason (DNF cause) in the import, API and chart marker.
 
 ## Verification and deployment
 
-Run `node --test tools/Import/import.test.mjs` and `dotnet test RacePace.slnx -c Release` from the root. Regenerate the saved example after changing demo data or calculations with `dotnet run --project src/Api -- --export src/Web/public/demo.json`.
+Run `node --test tools/Import/import.test.mjs src/Web/api-origin.test.mjs`, `dotnet test RacePace.slnx -c Release` and `node --test tests/container.test.mjs` from the root. Regenerate the saved example after changing demo data or calculations with `dotnet run --project src/Api -- --export src/Web/public/demo.json`.
 
 In `src/Web`, run `npm run build`, `npx playwright install chromium` and `npm test`. The [CI workflow](.github/workflows/ci.yml) also runs the browser tests against the container with `TEST_LIVE_API=1`, the API origin in `VITE_API_BASE_URL` and `http://127.0.0.1:5188` allowed by API CORS.
 
