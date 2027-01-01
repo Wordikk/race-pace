@@ -1,4 +1,4 @@
-import { seconds, sourceLabel, time, type Comparison, type Series } from '../../data'
+import { raceLabel, seconds, sourceLabel, time, type Comparison, type Series } from '../../data'
 import { tyreColors } from '../tyres/tyres'
 
 export const EXPORT_WIDTH = 1200
@@ -33,11 +33,6 @@ export type ExportInput = {
   sourceLabel: string
   sourceNote: string
 }
-
-const raceTitle = (comparison: Comparison) =>
-  comparison.race.name.includes(String(comparison.race.year))
-    ? comparison.race.name
-    : `${comparison.race.name} ${comparison.race.year}`
 
 const visibleStints = (series: Series, from: number, to: number) =>
   series.stints
@@ -77,7 +72,7 @@ export const exportInput = (comparison: Comparison): ExportInput => {
     })
     .join(' | ')
   return {
-    race: raceTitle(comparison),
+    race: raceLabel(comparison.race),
     year: comparison.race.year,
     drivers: [driverA, driverB],
     from: comparison.from,
